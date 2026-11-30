@@ -69,12 +69,19 @@ function buildCumplimiento({ rows, staff, docs, incidents, anio, semestre, withD
 
     // Cumplimiento = evaluaciones que la persona tenía que responder (es el evaluador) en el periodo.
     const asEvaluator = new Map(); // staffId -> { completadas, caducadas }
+    const enviadas = new Map(); // staffId -> detalle de cada evaluación asignada (solo Excel)
     rows.forEach((row) => {
         const person = byName.get(norm(row.evaluator));
-        if (!person || !['Completada', 'Caducada'].includes(row.state) || !inPeriod(rowDate(row))) return;
+        const d = rowDate(row);
+        if (!person || !['Completada', 'Caducada'].includes(row.state) || !inPeriod(d)) return;
         const c = asEvaluator.get(person.id) || { completadas: 0, caducadas: 0 };
         c[row.state === 'Completada' ? 'completadas' : 'caducadas'] += 1;
         asEvaluator.set(person.id, c);
+        if (withDetail) {
+            const list = enviadas.get(person.id) || [];
+            list.push({ fecha: isoDate(d), estado: row.state, evaluado: row.evaluated, formulario: row.formulario?.name, yate: row.empresa?.yacht?.name, semana: row.periodWeek });
+            enviadas.set(person.id, list);
+        }
     });
 
     // staffId -> criterio -> [notas T1, notas T2] (solo evaluaciones completadas del semestre)
@@ -176,7 +183,8 @@ function buildCumplimiento({ rows, staff, docs, incidents, anio, semestre, withD
                     total: myDocs.length, alDia: okDocs, porcentaje: docsPct,
                     pendientes: myDocs.filter((d) => !DOC_OK.includes(d.status)).map((d) => ({ nombre: d.document?.name, estado: d.status })),
                 },
-                incidencias: myIncidents.map((i) => ({ id: i.id, kind: i.kind, date: i.date, description: i.description })),
+                incidencias: myIncidents.map((i) => ({ id: i.id, kind: i.kind, date: i.date, description: i.description, createdBy: i.createdBy ?? null })),
+                ...(withDetail && { enviadas: (enviadas.get(s.id) || []).sort((a, b) => a.fecha.localeCompare(b.fecha)) }),
                 apto: razones.length === 0,
                 razones,
             };
