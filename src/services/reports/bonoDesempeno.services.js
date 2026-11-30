@@ -183,7 +183,37 @@ async function getCumplimiento({ anio, semestre, withDetail = false } = {}) {
     return buildCumplimiento({ rows, staff, docs, incidents, anio: year, semestre: sem, withDetail });
 }
 
-const createIncident = ({ staffId, kind, date, description }) => BonusIncident.create({ staffId, kind, date, description });
+const createIncident = ({ staffId, kind, date, description, createdBy }) => BonusIncident.create({ staffId, kind, date, description, createdBy });
+
+// Memos/incumplimientos de un año con el nombre y cargo de la persona, más recientes primero.
+async function listIncidents({ anio } = {}) {
+    const year = Number(anio) || new Date().getFullYear();
+    const incidents = await BonusIncident.findAll({
+        where: { date: { [Op.between]: [`${year}-01-01`, `${year}-12-31`] } },
+        order: [['date', 'DESC'], ['createdAt', 'DESC']],
+    });
+    const staff = incidents.length
+        ? await Staff.findAll({
+            where: { id: [...new Set(incidents.map((i) => i.staffId))] },
+            attributes: ['id', 'firstName', 'lastName'],
+            include: [{ model: Positions, as: 'staff_position', attributes: ['name'] }],
+        })
+        : [];
+    const staffById = new Map(staff.map((s) => [s.id, s]));
+    return incidents.map((i) => {
+        const s = staffById.get(i.staffId);
+        return {
+            id: i.id,
+            kind: i.kind,
+            date: i.date,
+            description: i.description,
+            createdBy: i.createdBy,
+            createdAt: i.createdAt,
+            persona: s ? `${s.firstName} ${s.lastName}` : null,
+            cargo: s?.staff_position?.name ?? null,
+        };
+    });
+}
 const deleteIncident = (id) => BonusIncident.destroy({ where: { id } });
 
-module.exports = { getCumplimiento, buildCumplimiento, criterionOf, createIncident, deleteIncident, MIN_SCORE };
+module.exports = { getCumplimiento, buildCumplimiento, criterionOf, createIncident, deleteIncident, listIncidents, MIN_SCORE };

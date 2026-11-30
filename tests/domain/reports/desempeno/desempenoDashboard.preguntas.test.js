@@ -17,6 +17,29 @@ afterAll(async () => {
 });
 
 describe('desempenoDashboard.services getPreguntas', () => {
+    it('filtra las preguntas por tipo de formulario', async () => {
+        const sfx = `${Date.now()}`;
+        const { company } = await createCompanyWithYacht(`Tipo Co ${sfx}`);
+        const crear = async (type, title) => {
+            const form = await Form.create({ name: `Form ${type} ${sfx}`, positions: [], type });
+            const question = await FormQuestion.create({ formId: form.id, title, type: 'scale' });
+            const respond = await FormRespond.create({
+                companyId: company.id, formId: form.id, state: 'Completada',
+                evaluator: `Eval ${sfx}`, evaluated: `Capitan ${sfx}`, expirationDate: new Date('2023-02-01'),
+            });
+            await setUpdatedAt('form_responds', respond.id, '2023-02-05T12:00:00');
+            await FormAnswers.create({ respuestaId: respond.id, questionId: question.id, answer: '5' });
+        };
+        await crear('Liderazgo', `Pregunta liderazgo ${sfx}`);
+        await crear('Administrativa', `Pregunta administrativa ${sfx}`);
+
+        const liderazgo = await getPreguntas({ anio: 2023, evaluado: `Capitan ${sfx}`, tipoEvaluacion: 'liderazgo' });
+        expect(liderazgo.competencias).toEqual([`Pregunta liderazgo ${sfx}`]);
+
+        const todas = await getPreguntas({ anio: 2023, evaluado: `Capitan ${sfx}` });
+        expect(todas.competencias).toHaveLength(2);
+    });
+
     it('breaks calificación down per competencia using the real FormQuestion titles, excluding free-text answers', async () => {
         const caseSuffix = `${Date.now()}`;
         const { company } = await createCompanyWithYacht(`Preguntas Co ${caseSuffix}`);

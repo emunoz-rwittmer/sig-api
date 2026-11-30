@@ -29,7 +29,7 @@ const getDesempenoYates = async (req, res, next) => {
 
 const getDesempenoPersonas = async (req, res, next) => {
     try {
-        const { yate, evaluado, funcion, area, anio, tipoEvaluacion, desde, hasta } = req.query;
+        const { yate, evaluado, funcion, area, anio, tipoEvaluacion, desde, hasta, cumplimiento } = req.query;
         const personas = await getPersonas({
             desde: asString(desde),
             hasta: asString(hasta),
@@ -39,6 +39,7 @@ const getDesempenoPersonas = async (req, res, next) => {
             area: asString(area),
             anio: asString(anio),
             tipoEvaluacion: asString(tipoEvaluacion),
+            cumplimiento: asString(cumplimiento),
         });
         res.status(200).json(personas);
     } catch (error) {
@@ -48,12 +49,13 @@ const getDesempenoPersonas = async (req, res, next) => {
 
 const getDesempenoPreguntas = async (req, res, next) => {
     try {
-        const { evaluado, funcion, anio, yate } = req.query;
+        const { evaluado, funcion, anio, yate, tipoEvaluacion } = req.query;
         const preguntas = await getPreguntas({
             evaluado: asString(evaluado),
             funcion: asString(funcion),
             anio: asString(anio),
             yate: asString(yate),
+            tipoEvaluacion: asString(tipoEvaluacion),
         });
         res.status(200).json(preguntas);
     } catch (error) {
@@ -90,7 +92,15 @@ const createBonoIncident = async (req, res, next) => {
         if (!staffId || !['memo', 'reglamento'].includes(kind) || !/^\d{4}-\d{2}-\d{2}$/.test(date || '')) {
             return res.status(400).json({ message: 'staffId, kind (memo|reglamento) y date (YYYY-MM-DD) son obligatorios' });
         }
-        res.status(201).json(await Bono.createIncident({ staffId, kind, date, description }));
+        res.status(201).json(await Bono.createIncident({ staffId, kind, date, description, createdBy: req.userName ?? null }));
+    } catch (error) {
+        next(error);
+    }
+};
+
+const listBonoIncidents = async (req, res, next) => {
+    try {
+        res.status(200).json(await Bono.listIncidents({ anio: asString(req.query.anio) }));
     } catch (error) {
         next(error);
     }
@@ -108,6 +118,7 @@ const deleteBonoIncident = async (req, res, next) => {
 module.exports = {
     getBonoCumplimiento,
     createBonoIncident,
+    listBonoIncidents,
     deleteBonoIncident,
     getDesempenoOverview,
     getDesempenoYates,
