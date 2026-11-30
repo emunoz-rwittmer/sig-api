@@ -1,5 +1,10 @@
 jest.mock('../../../src/models/operations/surveys/form.models', () => ({}));
-jest.mock('../../../src/models/operations/surveys/formQuestion.models', () => ({}));
+jest.mock('../../../src/models/operations/surveys/formQuestion.models', () => ({
+    findAll: jest.fn().mockResolvedValue([
+        { id: 10, type: 'opcion multiple', options: [{ text: '4', score: 4 }] },
+        { id: 11, type: 'texto', options: null },
+    ]),
+}));
 jest.mock('../../../src/models/operations/surveys/formAnswers.models', () => ({ bulkCreate: jest.fn() }));
 jest.mock('../../../src/models/operations/surveys/formRespond.models', () => ({ findOne: jest.fn(), update: jest.fn() }));
 jest.mock('../../../src/models/catalogs/yacht.models', () => ({}));
@@ -64,8 +69,8 @@ describe('EvaluationService drafts and responses', () => {
 
             expect(FormAnswers.bulkCreate).toHaveBeenCalledWith(
                 [
-                    { respuestaId: 5, questionId: 10, answer: '4' },
-                    { respuestaId: 5, questionId: 11, answer: 'ok' },
+                    { respuestaId: 5, questionId: 10, answer: '4', score: 4 },
+                    { respuestaId: 5, questionId: 11, answer: 'ok', score: null },
                 ],
                 { transaction },
             );

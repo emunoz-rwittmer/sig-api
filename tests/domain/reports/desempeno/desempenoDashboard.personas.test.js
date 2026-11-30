@@ -28,7 +28,7 @@ describe('desempenoDashboard.services getPersonas', () => {
                 companyId: company.id, formId: form.id, state, evaluator, evaluated, expirationDate: new Date('2024-03-01'),
             });
             await setUpdatedAt('form_responds', row.id, '2024-03-10T12:00:00');
-            if (answer) await FormAnswers.create({ respuestaId: row.id, questionId: question.id, answer });
+            if (answer) await FormAnswers.create({ respuestaId: row.id, questionId: question.id, answer, score: Number(answer) });
         };
         // La tripulación evalúa al capitán: 1 completada (5) y 1 caducada.
         await mk(`Tripulante A ${sfx}`, capitan, 'Completada', '5');
@@ -68,7 +68,7 @@ describe('desempenoDashboard.services getPersonas', () => {
             expirationDate: new Date('2025-06-01'),
         });
         await setUpdatedAt('form_responds', respond.id, '2025-06-15T12:00:00');
-        await FormAnswers.create({ respuestaId: respond.id, questionId: scaleQuestion.id, answer: '4' });
+        await FormAnswers.create({ respuestaId: respond.id, questionId: scaleQuestion.id, answer: '4', score: 4 });
         await FormAnswers.create({ respuestaId: respond.id, questionId: commentQuestion.id, answer: 'Buen desempeño este mes.' });
 
         const caducada = await FormRespond.create({
@@ -111,7 +111,7 @@ describe('desempenoDashboard.services getPersonas', () => {
             expirationDate: new Date('2025-08-01'),
         });
         await setUpdatedAt('form_responds', high.id, '2025-08-05T12:00:00');
-        await FormAnswers.create({ respuestaId: high.id, questionId: question.id, answer: '5' });
+        await FormAnswers.create({ respuestaId: high.id, questionId: question.id, answer: '5', score: 5 });
 
         const low = await FormRespond.create({
             companyId: company.id, formId: form.id, state: 'Completada',
@@ -119,7 +119,7 @@ describe('desempenoDashboard.services getPersonas', () => {
             expirationDate: new Date('2025-08-01'),
         });
         await setUpdatedAt('form_responds', low.id, '2025-08-10T12:00:00');
-        await FormAnswers.create({ respuestaId: low.id, questionId: question.id, answer: '2' });
+        await FormAnswers.create({ respuestaId: low.id, questionId: question.id, answer: '2', score: 2 });
 
         const result = await getPersonas({ yate: yachtName, anio: 2025 });
         const year2025 = result.kpisByYear.find((k) => k.year === 2025);
@@ -159,7 +159,7 @@ describe('desempenoDashboard.services getPersonas', () => {
             expirationDate: new Date('2025-07-01'),
         });
         await setUpdatedAt('form_responds', respond.id, '2025-07-05T12:00:00');
-        await FormAnswers.create({ respuestaId: respond.id, questionId: question.id, answer: '5' });
+        await FormAnswers.create({ respuestaId: respond.id, questionId: question.id, answer: '5', score: 5 });
 
         const matched = await getPersonas({ area: department.name, anio: 2025 });
         const unmatched = await getPersonas({ area: 'Area Que No Existe', anio: 2025 });
@@ -180,7 +180,7 @@ describe('desempenoDashboard.services getPersonas', () => {
             expirationDate: new Date('2025-09-01'),
         });
         await setUpdatedAt('form_responds', captainA.id, '2025-09-05T12:00:00');
-        await FormAnswers.create({ respuestaId: captainA.id, questionId: question.id, answer: '5' });
+        await FormAnswers.create({ respuestaId: captainA.id, questionId: question.id, answer: '5', score: 5 });
 
         const captainB = await FormRespond.create({
             companyId: company.id, formId: form.id, state: 'Completada',
@@ -188,7 +188,7 @@ describe('desempenoDashboard.services getPersonas', () => {
             expirationDate: new Date('2025-09-01'),
         });
         await setUpdatedAt('form_responds', captainB.id, '2025-09-10T12:00:00');
-        await FormAnswers.create({ respuestaId: captainB.id, questionId: question.id, answer: '3' });
+        await FormAnswers.create({ respuestaId: captainB.id, questionId: question.id, answer: '3', score: 3 });
 
         const result = await getPersonas({ evaluado: `Capitan A ${caseSuffix}`, anio: 2025 });
 
@@ -215,7 +215,7 @@ describe('desempenoDashboard.services getPersonas', () => {
             expirationDate: new Date('2025-10-01'),
         });
         await setUpdatedAt('form_responds', evalLiderazgo.id, '2025-10-01T12:00:00');
-        await FormAnswers.create({ respuestaId: evalLiderazgo.id, questionId: questionLiderazgo.id, answer: '5' });
+        await FormAnswers.create({ respuestaId: evalLiderazgo.id, questionId: questionLiderazgo.id, answer: '5', score: 5 });
 
         const evalAdministrativa = await FormRespond.create({
             companyId: company.id, formId: formAdministrativa.id, state: 'Completada',
@@ -223,7 +223,7 @@ describe('desempenoDashboard.services getPersonas', () => {
             expirationDate: new Date('2025-10-01'),
         });
         await setUpdatedAt('form_responds', evalAdministrativa.id, '2025-10-02T12:00:00');
-        await FormAnswers.create({ respuestaId: evalAdministrativa.id, questionId: questionAdministrativa.id, answer: '3' });
+        await FormAnswers.create({ respuestaId: evalAdministrativa.id, questionId: questionAdministrativa.id, answer: '3', score: 3 });
 
         const liderazgo = await getPersonas({ evaluado: `Capitan Tipo ${caseSuffix}`, anio: 2025, tipoEvaluacion: 'liderazgo' });
         const administrativa = await getPersonas({ evaluado: `Capitan Tipo ${caseSuffix}`, anio: 2025, tipoEvaluacion: 'administrativa' });

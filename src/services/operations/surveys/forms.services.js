@@ -4,6 +4,12 @@ const FormQuestion = require("../../../models/operations/surveys/formQuestion.mo
 const FormRespond = require('../../../models/operations/surveys/formRespond.models')
 const db = require('../../../utils/database');
 
+// Opciones como [{ text, score }]; score vacío o no numérico = la opción no puntúa.
+const normalizeOptions = (options) => (Array.isArray(options) ? options : []).map((option) => {
+    const score = option?.score === '' || option?.score == null ? null : Number(option.score);
+    return { text: String(option?.text ?? '').trim(), score: Number.isFinite(score) ? score : null };
+});
+
 class FormService {
     static async getAll(includeInactive = false) {
         try {
@@ -43,17 +49,11 @@ class FormService {
                 throw new Error('No se pudo crear formulario');
             }
 
-            const questions = preguntas.map(pregunta => {
-                const opciones = Array.isArray(pregunta.options)
-                    ? pregunta.options
-                    : [];
-
-                return {
-                    ...pregunta,
-                    formId: result.id,
-                    opciones
-                };
-            });
+            const questions = preguntas.map(pregunta => ({
+                ...pregunta,
+                formId: result.id,
+                options: normalizeOptions(pregunta.options),
+            }));
 
             await FormQuestion.bulkCreate(questions, { transaction });
 
@@ -81,16 +81,16 @@ class FormService {
             if (preguntas && Array.isArray(preguntas)) {
                 await Promise.all(
                     preguntas.map(async (pregunta) => {
-                        const opciones = Array.isArray(pregunta.options)
-                            ? pregunta.options
-                            : [];
-
+                        // El atributo del modelo es `options` (columna `opciones`): con
+                        // `opciones` Sequelize lo descartaba y las opciones nunca se guardaban.
                         const payload = {
                             title: pregunta.title,
                             type: pregunta.type,
                             required: pregunta.required,
                             questionId: pregunta.questionId,
-                            opciones,
+                            scaleMin: pregunta.scaleMin,
+                            scaleMax: pregunta.scaleMax,
+                            options: normalizeOptions(pregunta.options),
                             formId: formId,
                         };
 

@@ -7,7 +7,7 @@ const row = (form, evaluated, month, answer, state = 'Completada') => ({
     evaluated,
     state,
     updatedAt: new Date(2026, month, 10),
-    respuestas: [{ answer }],
+    respuestas: [{ answer, score: Number(answer) }],
 });
 const base = { docs: [], incidents: [], anio: 2026, semestre: 1 };
 

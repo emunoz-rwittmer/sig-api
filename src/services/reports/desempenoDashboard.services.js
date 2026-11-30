@@ -1,7 +1,6 @@
 const EvaluationService = require('../operations/surveys/evaluations.services');
 const Staffervice = require('../catalogs/staff.services');
 const Question = require('../../models/operations/surveys/question.models');
-const SurveyScoring = require('../../utils/surveyScoring');
 const { extractApellido, extractNombres, capitalizeYachtName } = require('../../utils/reportFormatting');
 
 const SIN_CATEGORIA = 'Sin categoría';
@@ -26,7 +25,7 @@ function evaluationDate(row) {
 
 function evaluationScore(row) {
     const numeric = (row.respuestas || [])
-        .map((r) => SurveyScoring.asignarPuntaje(r.answer))
+        .map((r) => r.score)
         .filter((v) => typeof v === 'number');
     return average(numeric);
 }
@@ -290,7 +289,7 @@ async function getYates(yateFilter, anioFilter) {
     // Radar por categoría del banco de preguntas (FormQuestion.questionId ->
     // Question.category), mismo join que getPreguntas()/getColaborador().
     const numericAnswers = (rows) => rows.flatMap((row) => (row.respuestas || [])
-        .map((r) => ({ r, puntaje: SurveyScoring.asignarPuntaje(r.answer) }))
+        .map((r) => ({ r, puntaje: r.score }))
         .filter(({ puntaje }) => typeof puntaje === 'number'));
     const questionIds = [...new Set(numericAnswers(yearRows).map(({ r }) => r.pregunta?.questionId).filter(Boolean))];
     const bankQuestions = questionIds.length
@@ -543,7 +542,7 @@ async function getPersonas({ yate, evaluado, funcion, area, anio, tipoEvaluacion
         })
         .flatMap((row) =>
             (row.respuestas || [])
-                .filter((r) => r.answer && typeof SurveyScoring.asignarPuntaje(r.answer) !== 'number')
+                .filter((r) => r.answer && typeof r.score !== 'number')
                 .map((r) => ({ evaluado: row.evaluated, evaluador: row.evaluator, texto: r.answer, fecha: evaluationDate(row).toISOString() }))
         // Con un colaborador elegido se envían todos (el front los filtra por evaluador).
         ).slice(0, evaluado ? undefined : 30);
@@ -575,7 +574,7 @@ function scoreForCompetencia(rows, competencia) {
     const numeric = rows.flatMap((row) =>
         (row.respuestas || [])
             .filter((r) => r.pregunta?.title === competencia)
-            .map((r) => SurveyScoring.asignarPuntaje(r.answer))
+            .map((r) => r.score)
             .filter((v) => typeof v === 'number')
     );
     return round2(average(numeric));
@@ -630,7 +629,7 @@ async function getPreguntas({ evaluado, funcion, anio, yate, tipoEvaluacion } = 
         (row.respuestas || []).forEach((r) => {
             const title = r.pregunta?.title;
             if (!title || seen.has(title)) return;
-            if (typeof SurveyScoring.asignarPuntaje(r.answer) === 'number') {
+            if (typeof r.score === 'number') {
                 seen.add(title);
                 competencias.push(title);
                 questionIdByTitle.set(title, r.pregunta?.questionId ?? null);
@@ -698,7 +697,7 @@ async function getColaborador({ evaluado, anio } = {}) {
     rows.forEach((row) => {
         (row.respuestas || []).forEach((r) => {
             const title = r.pregunta?.title;
-            const score = SurveyScoring.asignarPuntaje(r.answer);
+            const score = r.score;
             if (!title || typeof score !== 'number') return;
             if (!porPreguntaMap.has(title)) {
                 porPreguntaMap.set(title, { scores: [], questionId: r.pregunta?.questionId ?? null });

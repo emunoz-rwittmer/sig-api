@@ -1,6 +1,5 @@
 const EvaluationService = require('../../services/operations/surveys/evaluations.services');
 const Utils = require('../../utils/Utils');
-const SurveyScoring = require('../../utils/surveyScoring');
 const AppError = require('../../errors/AppError');
 const Staffervice = require('../../services/catalogs/staff.services');
 const { extractApellido, capitalizeYachtName, extractNombres } = require('../../utils/reportFormatting');
@@ -56,7 +55,7 @@ const generateGeneralReportEvaluations = async (req, res, next) => {
         ];
         const rows = result.map((item) => {
             // Respuestas en el orden del formulario: número si puntúa, texto si es abierta.
-            const respuestas = item.respuestas?.map(r => SurveyScoring.asignarPuntaje(r.answer)) || [];
+            const respuestas = item.respuestas?.map(r => r.score ?? r.answer) || [];
             return [
                 item.formulario?.name || 'Sin Datos',
                 item.evaluator,

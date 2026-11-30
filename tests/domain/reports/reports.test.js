@@ -204,6 +204,7 @@ describe('Reports — evaluations general report', () => {
             respuestaId: respond.id,
             questionId: question.id,
             answer: '5',
+            score: 5,
         });
 
         const response = await auth(
@@ -245,6 +246,7 @@ describe('Reports — evaluations general report', () => {
             respuestaId: respond.id,
             questionId: question.id,
             answer: '5',
+            score: 5,
         });
 
         const response = await auth(
@@ -275,6 +277,7 @@ describe('Reports — evaluations general report', () => {
             respuestaId: respond.id,
             questionId: question.id,
             answer: '5',
+            score: 5,
         });
 
         const response = await auth(
@@ -380,7 +383,7 @@ describe('Reports — evaluations general report — cargo, fecha, yate y tipos 
             evaluated: `Sofia Elena ${evaluatedLastName}`,
             expirationDate: new Date('2026-08-01'),
         });
-        await FormAnswers.create({ respuestaId: matchedRespond.id, questionId: scaleQuestion.id, answer: '5' });
+        await FormAnswers.create({ respuestaId: matchedRespond.id, questionId: scaleQuestion.id, answer: '5', score: 5 });
         await FormAnswers.create({ respuestaId: matchedRespond.id, questionId: textQuestion.id, answer: 'Buen trabajo en general' });
 
         const unmatchedRespond = await FormRespond.create({
@@ -529,6 +532,7 @@ describe('Reports — comment cards report', () => {
             respuestaId: submitted.id,
             questionId: questions[0].id,
             answer: '5',
+            score: 5,
         });
 
         const response = await auth(
@@ -566,6 +570,7 @@ describe('Reports — comment cards report', () => {
             respuestaId: submitted.id,
             questionId: questions[0].id,
             answer: '5',
+            score: 5,
         });
 
         const response = await auth(
@@ -590,6 +595,7 @@ describe('Reports — comment cards report', () => {
             respuestaId: submitted.id,
             questionId: questions[0].id,
             answer: '5',
+            score: 5,
         });
 
         const response = await auth(

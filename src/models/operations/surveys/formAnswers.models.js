@@ -22,6 +22,11 @@ const FormAnswers = db.define('form_answers', {
     allowNull: false,
     field: 'respuesta'
   },
+  // Valor de la respuesta, fijado al responder según la opción elegida (null = no puntúa).
+  score: {
+    type: DataTypes.FLOAT,
+    allowNull: true,
+  },
   description: {
     type: DataTypes.JSON
   }

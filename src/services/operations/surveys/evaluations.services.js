@@ -10,6 +10,7 @@ const { Op, where } = require('sequelize');
 const Company = require('../../../models/catalogs/company.models');
 const db = require('../../../utils/database');
 const AppError = require('../../../errors/AppError');
+const { answerScore } = require('../../../utils/answerScore');
 
 class EvaluationService {
     static async getEvaluationsByUser(evaluator) {
@@ -81,12 +82,16 @@ class EvaluationService {
             throw new AppError('La evaluación ya fue respondida o caducó', 400);
         }
 
+        const questions = await FormQuestion.findAll({ where: { formId: evaluation.formId }, attributes: ['id', 'type', 'options'] });
+        const questionById = new Map(questions.map((q) => [q.id, q]));
+
         const t = await db.transaction();
         try {
             const answersToCreate = Object.entries(answers).map(([numeroPregunta, answer]) => ({
                 respuestaId: evaluationId,
                 questionId: parseInt(numeroPregunta),
-                answer
+                answer,
+                score: answerScore(questionById.get(parseInt(numeroPregunta)), answer),
             }));
 
             const result = await FormAnswers.bulkCreate(answersToCreate, { transaction: t });
@@ -180,7 +185,7 @@ class EvaluationService {
                     ...(summary ? [] : [{
                         model: FormAnswers,
                         as: 'respuestas',
-                        attributes: ['id', 'answer'],
+                        attributes: ['id', 'answer', 'score'],
                         include: [{
                             model: FormQuestion,
                             as: 'pregunta',

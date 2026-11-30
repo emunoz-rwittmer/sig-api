@@ -28,7 +28,7 @@ describe('desempenoDashboard.services getPreguntas', () => {
                 evaluator: `Eval ${sfx}`, evaluated: `Capitan ${sfx}`, expirationDate: new Date('2023-02-01'),
             });
             await setUpdatedAt('form_responds', respond.id, '2023-02-05T12:00:00');
-            await FormAnswers.create({ respuestaId: respond.id, questionId: question.id, answer: '5' });
+            await FormAnswers.create({ respuestaId: respond.id, questionId: question.id, answer: '5', score: 5 });
         };
         await crear('Liderazgo', `Pregunta liderazgo ${sfx}`);
         await crear('Administrativa', `Pregunta administrativa ${sfx}`);
@@ -53,7 +53,7 @@ describe('desempenoDashboard.services getPreguntas', () => {
             expirationDate: new Date('2025-04-01'),
         });
         await setUpdatedAt('form_responds', respond.id, '2025-04-05T12:00:00');
-        await FormAnswers.create({ respuestaId: respond.id, questionId: competenciaQuestion.id, answer: '4' });
+        await FormAnswers.create({ respuestaId: respond.id, questionId: competenciaQuestion.id, answer: '4', score: 4 });
         await FormAnswers.create({ respuestaId: respond.id, questionId: commentQuestion.id, answer: 'Todo bien.' });
 
         const result = await getPreguntas({ anio: 2025 });
@@ -98,7 +98,7 @@ describe('desempenoDashboard.services getPreguntas', () => {
             expirationDate: new Date('2025-09-01'),
         });
         await setUpdatedAt('form_responds', respond.id, '2025-09-10T12:00:00');
-        await FormAnswers.create({ respuestaId: respond.id, questionId: question.id, answer: '4' });
+        await FormAnswers.create({ respuestaId: respond.id, questionId: question.id, answer: '4', score: 4 });
 
         const result = await getPreguntas({ anio: 2025 });
 

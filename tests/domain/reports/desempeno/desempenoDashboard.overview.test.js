@@ -30,7 +30,7 @@ describe('desempenoDashboard.services getOverview', () => {
             expirationDate: new Date('2025-01-15'),
         });
         await setUpdatedAt('form_responds', completada.id, '2025-01-10T12:00:00');
-        await FormAnswers.create({ respuestaId: completada.id, questionId: question.id, answer: '5' });
+        await FormAnswers.create({ respuestaId: completada.id, questionId: question.id, answer: '5', score: 5 });
 
         const caducada = await FormRespond.create({
             companyId: company.id,
@@ -89,7 +89,7 @@ describe('desempenoDashboard.services getOverview', () => {
             expirationDate: new Date('2025-05-10'),
         });
         await setUpdatedAt('form_responds', older.id, '2025-05-01T09:00:00');
-        await FormAnswers.create({ respuestaId: older.id, questionId: question.id, answer: '4' });
+        await FormAnswers.create({ respuestaId: older.id, questionId: question.id, answer: '4', score: 4 });
 
         const newer = await FormRespond.create({
             companyId: company.id,
