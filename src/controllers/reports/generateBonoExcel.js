@@ -25,7 +25,7 @@ const generateBonoExcel = async (req, res, next) => {
         const score = { kind: 'score', tone: scoreTone(min) };
         const head = (extra) => ({
             subtitle: `${alcance} · Año ${data.anio} · ${sem}`,
-            meta: `Generado el ${stamp} · Nota mínima ${min} · Documentos al 100 % · Sin memos · Presente todo el año${extra ? ` · ${extra}` : ''}`,
+            meta: `Generado el ${stamp} · Nota mínima ${min} · Cumplimiento al 100 % · Documentos al 100 % · Sin memos · Presente todo el año${extra ? ` · ${extra}` : ''}`,
         });
 
         const { wb, st } = createReport();
