@@ -29,14 +29,14 @@ describe('desempenoDashboard.services getYates', () => {
             evaluator: 'Eval A', evaluated: 'Evaluado A', expirationDate: new Date('2025-05-01'),
         });
         await setUpdatedAt('form_responds', respondA.id, '2025-05-01T12:00:00');
-        await FormAnswers.create({ respuestaId: respondA.id, questionId: question.id, answer: '5' });
+        await FormAnswers.create({ respuestaId: respondA.id, questionId: question.id, answer: '5', score: 5 });
 
         const respondB = await FormRespond.create({
             companyId: companyB.id, formId: form.id, state: 'Completada',
             evaluator: 'Eval B', evaluated: 'Evaluado B', expirationDate: new Date('2025-05-01'),
         });
         await setUpdatedAt('form_responds', respondB.id, '2025-05-01T12:00:00');
-        await FormAnswers.create({ respuestaId: respondB.id, questionId: question.id, answer: '3' });
+        await FormAnswers.create({ respuestaId: respondB.id, questionId: question.id, answer: '3', score: 3 });
 
         const result = await getYates('Yacht Alpha');
 
@@ -70,14 +70,14 @@ describe('desempenoDashboard.services getYates', () => {
             evaluator: 'Eval Gamma', evaluated: 'Evaluado Gamma', expirationDate: new Date('2024-06-01'),
         });
         await setUpdatedAt('form_responds', respond2024.id, '2024-06-01T12:00:00');
-        await FormAnswers.create({ respuestaId: respond2024.id, questionId: question.id, answer: '2' });
+        await FormAnswers.create({ respuestaId: respond2024.id, questionId: question.id, answer: '2', score: 2 });
 
         const respond2025 = await FormRespond.create({
             companyId: company.id, formId: form.id, state: 'Completada',
             evaluator: 'Eval Gamma', evaluated: 'Evaluado Gamma', expirationDate: new Date('2025-06-01'),
         });
         await setUpdatedAt('form_responds', respond2025.id, '2025-06-01T12:00:00');
-        await FormAnswers.create({ respuestaId: respond2025.id, questionId: question.id, answer: '5' });
+        await FormAnswers.create({ respuestaId: respond2025.id, questionId: question.id, answer: '5', score: 5 });
 
         const result = await getYates('Yacht Gamma', '2025');
 

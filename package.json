@@ -16,7 +16,8 @@
     "test:watch": "jest --watch --runInBand",
     "lint": "eslint src",
     "lint:fix": "eslint src --fix",
-    "format": "prettier --write src"
+    "format": "prettier --write src",
+    "migrate:option-scores": "node ./src/scripts/migrateOptionScores.js"
   },
   "keywords": [],
   "author": "",

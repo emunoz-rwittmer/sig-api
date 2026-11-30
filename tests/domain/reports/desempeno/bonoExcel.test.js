@@ -8,7 +8,7 @@ const { generateBonoExcel } = require('../../../../src/controllers/reports/gener
 const cap = { id: 1, firstName: 'Ana', lastName: 'Mar', staff_position: { name: 'Capitán' } };
 const marinero = { id: 2, firstName: 'Luis', lastName: 'Sol', staff_position: { name: 'Timonel / Marinero' } };
 const row = (form, evaluated, evaluator, month, state = 'Completada') => ({
-    formulario: { name: form }, evaluated, evaluator, state, updatedAt: new Date(2026, month, 10), respuestas: [{ answer: '5' }],
+    formulario: { name: form }, evaluated, evaluator, state, updatedAt: new Date(2026, month, 10), respuestas: [{ answer: '5', score: 5 }],
 });
 
 describe('generateBonoExcel', () => {

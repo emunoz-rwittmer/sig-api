@@ -38,7 +38,7 @@ const FormQuestion = db.define('form_question', {
     allowNull: true,
   },
   options: {
-    type: DataTypes.JSON, // Almacena opciones como un JSON
+    type: DataTypes.JSON, // [{ text, score }]: score es el valor de la opción (null = no puntúa)
     field: 'opciones'
   }
 });

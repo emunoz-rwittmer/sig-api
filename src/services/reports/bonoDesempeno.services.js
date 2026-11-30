@@ -5,7 +5,6 @@ const Positions = require('../../models/catalogs/positions.models');
 const StaffDocumentation = require('../../models/catalogs/staffDocumentation.models');
 const Documentation = require('../../models/catalogs/documentation.models');
 const BonusIncident = require('../../models/reports/bonusIncident.models');
-const SurveyScoring = require('../../utils/surveyScoring');
 
 // Reglas del bono (ver "reglas para el bono.xlsx"). La nota mínima y el 100 %
 // de documentos las definió RRHH; los pesos salen del Excel.
@@ -42,7 +41,7 @@ const round2 = (v) => (v === null ? null : Math.round(v * 100) / 100);
 const avg = (xs) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
 
 function rowScore(row) {
-    const nums = (row.respuestas || []).map((r) => SurveyScoring.asignarPuntaje(r.answer)).filter((v) => typeof v === 'number');
+    const nums = (row.respuestas || []).map((r) => r.score).filter((v) => typeof v === 'number');
     return avg(nums);
 }
 const rowDate = (row) => (row.updatedAt ? new Date(row.updatedAt) : new Date(row.createdAt));
@@ -114,7 +113,7 @@ function buildCumplimiento({ rows, staff, docs, incidents, anio, semestre, withD
             puntaje: round2(score),
             comentario: row.comment,
             ...(withDetail && {
-                respuestas: (row.respuestas || []).map((r) => ({ pregunta: r.pregunta?.title, respuesta: r.answer, puntaje: SurveyScoring.asignarPuntaje(r.answer) })),
+                respuestas: (row.respuestas || []).map((r) => ({ pregunta: r.pregunta?.title, respuesta: r.answer, puntaje: r.score })),
             }),
         });
         evals.set(person.id, list);
