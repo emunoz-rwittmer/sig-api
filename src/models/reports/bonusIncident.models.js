@@ -9,6 +9,8 @@ const BonusIncident = db.define('bonus_incident', {
     kind: { type: DataTypes.STRING(20), allowNull: false, validate: { isIn: [['memo', 'reglamento']] } },
     date: { type: DataTypes.DATEONLY, allowNull: false },
     description: { type: DataTypes.TEXT, allowNull: true },
+    // Usuario logueado que lo registró (null en los registros previos a este campo).
+    createdBy: { type: DataTypes.STRING, allowNull: true, field: 'created_by' },
 });
 
 module.exports = BonusIncident;

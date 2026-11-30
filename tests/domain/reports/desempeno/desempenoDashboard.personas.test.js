@@ -17,6 +17,44 @@ afterAll(async () => {
 });
 
 describe('desempenoDashboard.services getPersonas', () => {
+    it('con cumplimiento=evaluador mide lo que la persona respondió, no lo que recibió', async () => {
+        const sfx = `${Date.now()}`;
+        const { company } = await createCompanyWithYacht(`Cumpl Co ${sfx}`);
+        const form = await Form.create({ name: `Form Cumpl ${sfx}`, positions: [] });
+        const question = await FormQuestion.create({ formId: form.id, title: 'Pregunta 1', type: 'scale' });
+        const capitan = `Capitán Pérez ${sfx}`;
+        const mk = async (evaluator, evaluated, state, answer) => {
+            const row = await FormRespond.create({
+                companyId: company.id, formId: form.id, state, evaluator, evaluated, expirationDate: new Date('2024-03-01'),
+            });
+            await setUpdatedAt('form_responds', row.id, '2024-03-10T12:00:00');
+            if (answer) await FormAnswers.create({ respuestaId: row.id, questionId: question.id, answer });
+        };
+        // La tripulación evalúa al capitán: 1 completada (5) y 1 caducada.
+        await mk(`Tripulante A ${sfx}`, capitan, 'Completada', '5');
+        await mk(`Tripulante B ${sfx}`, capitan, 'Caducada');
+        // El capitán (escrito sin tilde) evalúa a su tripulación: 3 completadas y 1 caducada.
+        const capitanSinTilde = `Capitan Perez ${sfx}`;
+        await mk(capitanSinTilde, `Tripulante A ${sfx}`, 'Completada', '4');
+        await mk(capitanSinTilde, `Tripulante B ${sfx}`, 'Completada', '4');
+        await mk(capitanSinTilde, `Tripulante C ${sfx}`, 'Completada', '4');
+        await mk(capitanSinTilde, `Tripulante D ${sfx}`, 'Caducada');
+
+        const recibido = await getPersonas({ anio: 2024, evaluado: capitan });
+        expect(recibido.kpis.compliancePercent).toBe(50);
+
+        const propio = await getPersonas({ anio: 2024, evaluado: capitan, cumplimiento: 'evaluador' });
+        expect(propio.kpis.compliancePercent).toBe(75);
+        expect(propio.kpis.completadas).toBe(3);
+        expect(propio.kpis.caducadas).toBe(1);
+        expect(propio.kpis.calificacion).toBe(5); // la calificación sigue siendo la recibida
+        const fila = propio.porEvaluado.find((r) => r.evaluado === capitan);
+        expect(fila.compliancePercent).toBe(75);
+        expect(fila.total).toBe(5);
+        expect(fila.cumplimientoPorMes).toEqual([{ month: 'marzo', monthIndex: 3, valor: 75 }]);
+        expect(fila).toHaveProperty('cargo');
+    });
+
     it('groups calificación by evaluado/mes, compliance by evaluador/mes, and collects free-text comments', async () => {
         const caseSuffix = `${Date.now()}`;
         const { company } = await createCompanyWithYacht(`Personas Co ${caseSuffix}`);
@@ -53,11 +91,11 @@ describe('desempenoDashboard.services getPersonas', () => {
         expect(evaluadorTrimestreRow.total).toBe(4); // calificación (score), not compliance %
         expect(evaluadorTrimestreRow.porTrimestre.find((t) => t.trimestre === 'Q2').valor).toBe(4);
 
-        expect(result.comentarios).toContainEqual({
+        expect(result.comentarios).toContainEqual(expect.objectContaining({
             evaluado: `Evaluado Personas ${caseSuffix}`,
             evaluador: `Evaluador Personas ${caseSuffix}`,
             texto: 'Buen desempeño este mes.',
-        });
+        }));
     });
 
     it('returns kpisByYear, kpis with max/min, and per-yate breakdowns scoped to the current filter', async () => {

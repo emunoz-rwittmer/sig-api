@@ -374,9 +374,15 @@ function groupRowsBy(rows, keyFn) {
     return groups;
 }
 
-async function getPersonas({ yate, evaluado, funcion, area, anio, tipoEvaluacion, desde, hasta } = {}) {
+// Nombre comparable entre evaluado y evaluador (se escriben a mano: tildes y mayúsculas varían).
+function personKey(name) {
+    return (name || '').normalize('NFD').replace(/[̀-ͯ]/g, '').trim().toLowerCase();
+}
+
+async function getPersonas({ yate, evaluado, funcion, area, anio, tipoEvaluacion, desde, hasta, cumplimiento } = {}) {
     const allRows = await loadEvaluations();
-    const cargoMap = funcion ? await buildCargoMap(allRows) : new Map();
+    // Siempre se resuelve: porEvaluado expone el cargo de cada persona (filtro de cargo en el front).
+    const cargoMap = await buildCargoMap(allRows);
     const areaMap = area ? await buildAreaMap(allRows) : new Map();
     const wantedType = tipoEvaluacion ? TIPO_EVALUACION_TYPES[tipoEvaluacion.trim().toLowerCase()] ?? null : null;
 
@@ -392,23 +398,41 @@ async function getPersonas({ yate, evaluado, funcion, area, anio, tipoEvaluacion
     });
 
     const years = [...new Set(baseRows.map((row) => evaluationDate(row).getFullYear()))].sort((a, b) => a - b);
-    const kpisByYear = years.map((year) => {
-        const yearRows = baseRows.filter((row) => evaluationDate(row).getFullYear() === year);
-        const completadas = yearRows.filter((row) => row.state === 'Completada').length;
-        const caducadas = yearRows.filter((row) => row.state === 'Caducada').length;
-        return {
-            year,
-            calificacion: scoreValue(yearRows),
-            compliancePercent: compliancePercent(completadas, caducadas),
-            completadas,
-            caducadas,
-        };
-    });
-
     // Acotado por año (si se filtra) pero nunca por evaluado — ranking/comparativas
     // (porEvaluado, avgByYate, monthlyCalificacionByYate) siguen mostrando a todos
     // los evaluados/yates de ese año aunque haya uno seleccionado.
     const yearRows = anio ? baseRows.filter((row) => evaluationDate(row).getFullYear() === Number(anio)) : baseRows;
+
+    // Cumplimiento. Por defecto: evaluaciones donde la persona es el evaluado.
+    // Con cumplimiento='evaluador': las que la persona tenía que responder (es el
+    // evaluador), sin filtro de tipo — p. ej. un capitán no responde Liderazgo,
+    // responde Desempeño de su tripulación. La calificación no cambia.
+    const comoEvaluador = cumplimiento === 'evaluador';
+    let complianceBase = baseRows;
+    if (comoEvaluador) {
+        const asEvaluated = allRows.map((row) => ({ evaluated: row.evaluator }));
+        const cargoEvaluador = funcion ? await buildCargoMap(asEvaluated) : new Map();
+        const areaEvaluador = area ? await buildAreaMap(asEvaluated) : new Map();
+        complianceBase = allRows.filter((row) => {
+            if (!matchesYate(row, yate)) return false;
+            if (funcion && (cargoEvaluador.get(row.evaluator) || '').toLowerCase() !== funcion.trim().toLowerCase()) return false;
+            if (area && (areaEvaluador.get(row.evaluator) || '').toLowerCase() !== area.trim().toLowerCase()) return false;
+            return true;
+        });
+    }
+    const complianceOwner = (row) => (comoEvaluador ? row.evaluator : row.evaluated);
+    const complianceYearRows = anio
+        ? complianceBase.filter((row) => evaluationDate(row).getFullYear() === Number(anio))
+        : complianceBase;
+    const complianceByPerson = new Map();
+    complianceYearRows.forEach((row) => {
+        const key = personKey(complianceOwner(row));
+        if (!complianceByPerson.has(key)) complianceByPerson.set(key, []);
+        complianceByPerson.get(key).push(row);
+    });
+    const complianceScoped = complianceYearRows.filter((row) => (
+        !evaluado || personKey(complianceOwner(row)) === personKey(evaluado)
+    ));
 
     const yateGroups = new Map();
     yearRows.forEach((row) => {
@@ -430,10 +454,25 @@ async function getPersonas({ yate, evaluado, funcion, area, anio, tipoEvaluacion
     const monthIndexesPresent = [...new Set(yearRows.map((row) => evaluationDate(row).getMonth()))].sort((a, b) => a - b);
     const months = monthIndexesPresent.map((monthIndex) => ({ month: MESES[monthIndex], monthIndex: monthIndex + 1 }));
 
+    const kpisByYear = years.map((year) => {
+        const yearScoreRows = baseRows.filter((row) => evaluationDate(row).getFullYear() === year);
+        const yearComplianceRows = complianceBase.filter((row) => evaluationDate(row).getFullYear() === year);
+        const completadas = yearComplianceRows.filter((row) => row.state === 'Completada').length;
+        const caducadas = yearComplianceRows.filter((row) => row.state === 'Caducada').length;
+        return {
+            year,
+            calificacion: scoreValue(yearScoreRows),
+            compliancePercent: compliancePercent(completadas, caducadas),
+            completadas,
+            caducadas,
+        };
+    });
+
     const porEvaluado = [...groupRowsBy(yearRows, (row) => row.evaluated).entries()]
         .map(([evaluadoName, personRows]) => {
-            const personCompletadas = personRows.filter((row) => row.state === 'Completada').length;
-            const personCaducadas = personRows.filter((row) => row.state === 'Caducada').length;
+            const ownRows = complianceByPerson.get(personKey(evaluadoName)) || [];
+            const personCompletadas = ownRows.filter((row) => row.state === 'Completada').length;
+            const personCaducadas = ownRows.filter((row) => row.state === 'Caducada').length;
             return {
                 evaluado: evaluadoName,
                 porMes: months.map(({ month, monthIndex }) => ({
@@ -441,6 +480,12 @@ async function getPersonas({ yate, evaluado, funcion, area, anio, tipoEvaluacion
                     monthIndex,
                     valor: scoreValue(personRows.filter((row) => evaluationDate(row).getMonth() === monthIndex - 1)),
                 })),
+                cumplimientoPorMes: months.map(({ month, monthIndex }) => ({
+                    month,
+                    monthIndex,
+                    valor: complianceValue(ownRows.filter((row) => evaluationDate(row).getMonth() === monthIndex - 1)),
+                })),
+                cargo: cargoMap.get(evaluadoName) || null,
                 total: scoreValue(personRows),
                 compliancePercent: compliancePercent(personCompletadas, personCaducadas),
                 completadas: personCompletadas,
@@ -455,8 +500,8 @@ async function getPersonas({ yate, evaluado, funcion, area, anio, tipoEvaluacion
         !evaluado || row.evaluated?.trim().toLowerCase() === evaluado.trim().toLowerCase()
     ));
 
-    const completadas = scoped.filter((row) => row.state === 'Completada').length;
-    const caducadas = scoped.filter((row) => row.state === 'Caducada').length;
+    const completadas = complianceScoped.filter((row) => row.state === 'Completada').length;
+    const caducadas = complianceScoped.filter((row) => row.state === 'Caducada').length;
     const scoresPerRow = scoped.map(evaluationScore).filter((s) => s !== null);
 
     const porEvaluadorMensual = [...groupRowsBy(scoped, (row) => row.evaluator).entries()]
@@ -516,7 +561,7 @@ async function getPersonas({ yate, evaluado, funcion, area, anio, tipoEvaluacion
         },
         avgByYate,
         monthlyCalificacion: monthlySeriesByYear(scoped, scoreValue),
-        monthlyCompliance: monthlySeriesByYear(scoped, complianceValue),
+        monthlyCompliance: monthlySeriesByYear(complianceScoped, complianceValue),
         monthlyCalificacionByYate,
         months,
         porEvaluado,
@@ -564,15 +609,17 @@ function porMesFor(rows, competencias) {
     });
 }
 
-async function getPreguntas({ evaluado, funcion, anio, yate } = {}) {
+async function getPreguntas({ evaluado, funcion, anio, yate, tipoEvaluacion } = {}) {
     const allRows = await loadEvaluations();
     const cargoMap = await buildCargoMap(allRows);
+    const wantedType = tipoEvaluacion ? TIPO_EVALUACION_TYPES[tipoEvaluacion.trim().toLowerCase()] ?? null : null;
 
     const rows = allRows.filter((row) => {
         if (evaluado && row.evaluated?.trim().toLowerCase() !== evaluado.trim().toLowerCase()) return false;
         if (funcion && (cargoMap.get(row.evaluated) || '').toLowerCase() !== funcion.trim().toLowerCase()) return false;
         if (anio && evaluationDate(row).getFullYear() !== Number(anio)) return false;
         if (!matchesYate(row, yate)) return false;
+        if (wantedType && formTypeLabel(row) !== wantedType) return false;
         return true;
     });
 

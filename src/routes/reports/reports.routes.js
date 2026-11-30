@@ -324,6 +324,12 @@ router.get('/desempeno/yates', authJwt.verifyToken, desempenoGuard, desempenoDas
  *           type: string
  *           enum: [liderazgo, administrativa]
  *         description: Filtra por el tipo de formulario de evaluación (Form.isAdministrative — false = liderazgo, true = administrativa/operaciones). Opcional; se omite = ambos tipos combinados.
+ *       - in: query
+ *         name: cumplimiento
+ *         schema:
+ *           type: string
+ *           enum: [evaluador]
+ *         description: Con `evaluador`, el cumplimiento (kpis, kpisByYear, porEvaluado, monthlyCompliance) se mide sobre las evaluaciones que la persona tenía que responder, no las que recibió. La calificación no cambia.
  *     responses:
  *       200:
  *         description: Años disponibles y kpisByYear (acotados por yate/función/área/tipoEvaluacion, nunca por año ni evaluado — tendencia año a año del conjunto seleccionado); porEvaluado/avgByYate/monthlyCalificacionByYate (ranking y comparativas, acotados también por año si se filtra, pero nunca por evaluado — el resto de personas/yates siguen visibles aunque haya una selección); kpis (con calificacionMax/calificacionMin), monthlyCalificacion/monthlyCompliance, porEvaluadorMensual/porEvaluadorTrimestre y comentarios de texto libre (estos sí acotados por evaluado — el "drill-down" del filtro completo; comentarios limitado a los 30 más recientes).
@@ -354,6 +360,12 @@ router.get('/desempeno/personas', authJwt.verifyToken, desempenoGuard, desempeno
  *         schema:
  *           type: integer
  *         description: Año para filtrar (opcional). porMes y porFuncionMes ya separan cada año en su propia fila, así que omitirlo no mezcla años.
+ *       - in: query
+ *         name: tipoEvaluacion
+ *         schema:
+ *           type: string
+ *           enum: [liderazgo, administrativa, operativa]
+ *         description: Solo las preguntas de ese tipo de formulario (opcional; mismo criterio que /personas).
  *     responses:
  *       200:
  *         description: Competencias + desglose mensual (porMes), desglose mensual por función (porFuncionMes) y por evaluador (porEvaluador)
@@ -391,6 +403,25 @@ router.get('/desempeno/colaborador', authJwt.verifyToken, desempenoGuard, desemp
 // Cumplimiento del bono de desempeño (criterios en bonoDesempeno.services.js).
 router.get('/bono-desempeno', authJwt.verifyToken, desempenoGuard, desempenoDashboard.getBonoCumplimiento);
 router.get('/bono-desempeno/excel', authJwt.verifyToken, desempenoGuard, excelReports.generateBonoExcel);
+/**
+ * @openapi
+ * /reports/bono-desempeno/incidentes:
+ *   get:
+ *     summary: Memos e incumplimientos de reglamento de un año, con persona, cargo, quién lo registró y cuándo
+ *     tags: [Reports]
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: anio
+ *         schema:
+ *           type: integer
+ *         description: Año de la fecha del memo (por defecto el actual).
+ *     responses:
+ *       200:
+ *         description: Lista ordenada del más reciente al más antiguo
+ */
+router.get('/bono-desempeno/incidentes', authJwt.verifyToken, desempenoGuard, desempenoDashboard.listBonoIncidents);
 router.post('/bono-desempeno/incidentes', authJwt.verifyToken, desempenoGuard, desempenoDashboard.createBonoIncident);
 router.delete('/bono-desempeno/incidentes/:id', authJwt.verifyToken, desempenoGuard, desempenoDashboard.deleteBonoIncident);
 
