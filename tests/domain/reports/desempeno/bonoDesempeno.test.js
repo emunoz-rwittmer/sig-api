@@ -57,7 +57,7 @@ describe('buildCumplimiento', () => {
         expect(p.nota).toBe(4.5);
     });
 
-    it('cumplimiento = evaluaciones que la persona respondió en el periodo (informativo)', () => {
+    it('cumplimiento = evaluaciones que la persona respondió en el periodo; menos de 100 % no es apto', () => {
         const asEvaluator = (state, month) => ({ ...row('Evaluación desempeño - Barman', 'Luis Sol', month, '5', state), evaluator: 'Ana Mar' });
         const rows = [
             ...allCap(0, '5'), ...allCap(4, '5'),
@@ -66,7 +66,11 @@ describe('buildCumplimiento', () => {
         ];
         const p = buildCumplimiento({ ...base, rows, staff: [cap, marinero] }).personas.find((x) => x.staffId === 1);
         expect(p.cumplimiento).toEqual({ completadas: 3, caducadas: 1, porcentaje: 75 });
-        expect(p.apto).toBe(true);
+        expect(p.apto).toBe(false);
+        expect(p.razones).toEqual(['Cumplimiento 75% (se exige 100%): 1 evaluación(es) caducada(s)']);
+        // Sin evaluaciones asignadas para responder: no lo descalifica.
+        const luis = buildCumplimiento({ ...base, rows, staff: [cap, marinero] }).personas.find((x) => x.staffId === 2);
+        expect(luis.cumplimiento.porcentaje).toBeNull();
     });
 
     it('un memo o un documento vencido descalifica aunque la nota sea 5', () => {

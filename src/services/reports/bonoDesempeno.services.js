@@ -144,6 +144,7 @@ function buildCumplimiento({ rows, staff, docs, incidents, anio, semestre, withD
             const myIncidents = incidents.filter((i) => i.staffId === s.id);
             const cumpl = asEvaluator.get(s.id) || { completadas: 0, caducadas: 0 };
             const cumplTotal = cumpl.completadas + cumpl.caducadas;
+            const cumplPct = cumplTotal ? Math.round((cumpl.completadas / cumplTotal) * 100) : null;
 
             // La política aplica solo a quien estuvo en todos los trimestres del año (ingreso al 1 de enero o antes).
             const ingreso = s.dateEntry ? new Date(s.dateEntry) : null;
@@ -153,6 +154,8 @@ function buildCumplimiento({ rows, staff, docs, incidents, anio, semestre, withD
             if (!todoElAnio) razones.push(`Ingresó el ${isoDate(ingreso)}: no estuvo en todos los trimestres de ${anio}`);
             if (nota === null || nota < MIN_SCORE) razones.push(`Nota ${nota ?? '—'} menor a ${MIN_SCORE}`);
             if (sinDatos.length) razones.push(`Sin evaluaciones de: ${sinDatos.join(', ')}`);
+            // Sin evaluaciones asignadas para responder no cuenta como incumplimiento.
+            if (cumplPct !== null && cumplPct < 100) razones.push(`Cumplimiento ${cumplPct}% (se exige 100%): ${cumpl.caducadas} evaluación(es) caducada(s)`);
             if (docsPct < 100) razones.push(`Documentos al día ${docsPct}% (se exige 100%)`);
             if (myIncidents.length) razones.push(`${myIncidents.length} memo(s)/incumplimiento(s) en el ${semestre === 0 ? 'año' : 'semestre'}`);
             return {
@@ -168,8 +171,7 @@ function buildCumplimiento({ rows, staff, docs, incidents, anio, semestre, withD
                 todoElAnio,
                 evaluaciones: (evals.get(s.id) || []).sort((a, b) => a.fecha.localeCompare(b.fecha)),
                 criterios, trimestres, nota,
-                // Informativo: no cuenta para la aptitud.
-                cumplimiento: { ...cumpl, porcentaje: cumplTotal ? Math.round((cumpl.completadas / cumplTotal) * 100) : null },
+                cumplimiento: { ...cumpl, porcentaje: cumplPct },
                 documentos: {
                     total: myDocs.length, alDia: okDocs, porcentaje: docsPct,
                     pendientes: myDocs.filter((d) => !DOC_OK.includes(d.status)).map((d) => ({ nombre: d.document?.name, estado: d.status })),
