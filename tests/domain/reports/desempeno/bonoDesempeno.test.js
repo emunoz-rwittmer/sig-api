@@ -49,6 +49,26 @@ describe('buildCumplimiento', () => {
         expect(p.apto).toBe(true);
     });
 
+    it('año completo: 4 trimestres y nota promedio de los cuatro', () => {
+        const rows = [...allCap(0, '5'), ...allCap(4, '5'), ...allCap(7, '4'), ...allCap(10, '4')];
+        const [p] = buildCumplimiento({ ...base, semestre: 0, rows, staff: [cap] }).personas;
+        expect(p.trimestres.map((t) => t.trimestre)).toEqual(['T1', 'T2', 'T3', 'T4']);
+        expect(p.trimestres.map((t) => t.valor)).toEqual([5, 5, 4, 4]);
+        expect(p.nota).toBe(4.5);
+    });
+
+    it('cumplimiento = evaluaciones que la persona respondió en el periodo (informativo)', () => {
+        const asEvaluator = (state, month) => ({ ...row('Evaluación desempeño - Barman', 'Luis Sol', month, '5', state), evaluator: 'Ana Mar' });
+        const rows = [
+            ...allCap(0, '5'), ...allCap(4, '5'),
+            asEvaluator('Completada', 1), asEvaluator('Completada', 2), asEvaluator('Completada', 3), asEvaluator('Caducada', 3),
+            asEvaluator('Caducada', 8), // fuera del semestre 1
+        ];
+        const p = buildCumplimiento({ ...base, rows, staff: [cap, marinero] }).personas.find((x) => x.staffId === 1);
+        expect(p.cumplimiento).toEqual({ completadas: 3, caducadas: 1, porcentaje: 75 });
+        expect(p.apto).toBe(true);
+    });
+
     it('un memo o un documento vencido descalifica aunque la nota sea 5', () => {
         const rows = [...allCap(0, '5'), ...allCap(4, '5')];
         const incidents = [{ id: 9, staffId: 1, kind: 'memo', date: '2026-02-01' }];
