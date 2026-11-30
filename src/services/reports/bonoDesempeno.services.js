@@ -47,9 +47,11 @@ function rowScore(row) {
 }
 const rowDate = (row) => (row.updatedAt ? new Date(row.updatedAt) : new Date(row.createdAt));
 
+// semestre 1 = ene–jun, 2 = jul–dic, 0 = año completo (4 trimestres).
 function semesterBounds(anio, semestre) {
     const m0 = semestre === 2 ? 6 : 0;
-    return { start: new Date(anio, m0, 1), end: new Date(anio, m0 + 6, 0, 23, 59, 59, 999), m0 };
+    const meses = semestre === 0 ? 12 : 6;
+    return { start: new Date(anio, m0, 1), end: new Date(anio, m0 + meses, 0, 23, 59, 59, 999), m0, nq: meses / 3 };
 }
 
 const isoDate = (d) => (d ? new Date(d).toISOString().slice(0, 10) : null);
@@ -57,12 +59,23 @@ const isoDate = (d) => (d ? new Date(d).toISOString().slice(0, 10) : null);
 // Función pura: todo el cálculo, sin tocar BD (probada en bonoDesempeno.test.js).
 // `withDetail` agrega las respuestas por pregunta (solo las usa el Excel).
 function buildCumplimiento({ rows, staff, docs, incidents, anio, semestre, withDetail = false }) {
-    const { start, end, m0 } = semesterBounds(anio, semestre);
+    const { start, end, m0, nq } = semesterBounds(anio, semestre);
     const byName = new Map(staff.map((s) => [norm(`${s.firstName} ${s.lastName}`), s]));
-    const quarters = [
-        { key: `T${m0 / 3 + 1}`, months: [m0, m0 + 1, m0 + 2] },
-        { key: `T${m0 / 3 + 2}`, months: [m0 + 3, m0 + 4, m0 + 5] },
-    ];
+    const quarters = Array.from({ length: nq }, (_, i) => {
+        const q0 = m0 + i * 3;
+        return { key: `T${q0 / 3 + 1}`, months: [q0, q0 + 1, q0 + 2] };
+    });
+    const inPeriod = (d) => d >= start && d <= end;
+
+    // Cumplimiento = evaluaciones que la persona tenía que responder (es el evaluador) en el periodo.
+    const asEvaluator = new Map(); // staffId -> { completadas, caducadas }
+    rows.forEach((row) => {
+        const person = byName.get(norm(row.evaluator));
+        if (!person || !['Completada', 'Caducada'].includes(row.state) || !inPeriod(rowDate(row))) return;
+        const c = asEvaluator.get(person.id) || { completadas: 0, caducadas: 0 };
+        c[row.state === 'Completada' ? 'completadas' : 'caducadas'] += 1;
+        asEvaluator.set(person.id, c);
+    });
 
     // staffId -> criterio -> [notas T1, notas T2] (solo evaluaciones completadas del semestre)
     const scores = new Map();
@@ -71,12 +84,12 @@ function buildCumplimiento({ rows, staff, docs, incidents, anio, semestre, withD
         const crit = criterionOf(row.formulario?.name);
         const person = byName.get(norm(row.evaluated));
         const d = rowDate(row);
-        if (!crit || !person || row.state !== 'Completada' || d < start || d > end) return;
+        if (!crit || !person || row.state !== 'Completada' || !inPeriod(d)) return;
         const score = rowScore(row);
         if (score === null) return;
         const q = quarters.findIndex((qq) => qq.months.includes(d.getMonth()));
         const byCrit = scores.get(person.id) || {};
-        byCrit[crit] = byCrit[crit] || [[], []];
+        byCrit[crit] = byCrit[crit] || quarters.map(() => []);
         byCrit[crit][q].push(score);
         scores.set(person.id, byCrit);
         const list = evals.get(person.id) || [];
@@ -129,6 +142,8 @@ function buildCumplimiento({ rows, staff, docs, incidents, anio, semestre, withD
             const okDocs = myDocs.filter((d) => DOC_OK.includes(d.status)).length;
             const docsPct = myDocs.length ? Math.round((okDocs / myDocs.length) * 100) : 100;
             const myIncidents = incidents.filter((i) => i.staffId === s.id);
+            const cumpl = asEvaluator.get(s.id) || { completadas: 0, caducadas: 0 };
+            const cumplTotal = cumpl.completadas + cumpl.caducadas;
 
             // La política aplica solo a quien estuvo en todos los trimestres del año (ingreso al 1 de enero o antes).
             const ingreso = s.dateEntry ? new Date(s.dateEntry) : null;
@@ -139,10 +154,13 @@ function buildCumplimiento({ rows, staff, docs, incidents, anio, semestre, withD
             if (nota === null || nota < MIN_SCORE) razones.push(`Nota ${nota ?? '—'} menor a ${MIN_SCORE}`);
             if (sinDatos.length) razones.push(`Sin evaluaciones de: ${sinDatos.join(', ')}`);
             if (docsPct < 100) razones.push(`Documentos al día ${docsPct}% (se exige 100%)`);
-            if (myIncidents.length) razones.push(`${myIncidents.length} memo(s)/incumplimiento(s) en el semestre`);
+            if (myIncidents.length) razones.push(`${myIncidents.length} memo(s)/incumplimiento(s) en el ${semestre === 0 ? 'año' : 'semestre'}`);
             return {
                 staffId: s.id,
                 nombre: `${s.firstName} ${s.lastName}`.replace(/\s+/g, ' ').trim(),
+                firstName: s.firstName,
+                lastName: s.lastName,
+                email: s.email ?? null,
                 rol: role,
                 cargo: s.staff_position?.name || null,
                 yates: [...new Set((evals.get(s.id) || []).map((e) => e.yate).filter(Boolean))],
@@ -150,6 +168,8 @@ function buildCumplimiento({ rows, staff, docs, incidents, anio, semestre, withD
                 todoElAnio,
                 evaluaciones: (evals.get(s.id) || []).sort((a, b) => a.fecha.localeCompare(b.fecha)),
                 criterios, trimestres, nota,
+                // Informativo: no cuenta para la aptitud.
+                cumplimiento: { ...cumpl, porcentaje: cumplTotal ? Math.round((cumpl.completadas / cumplTotal) * 100) : null },
                 documentos: {
                     total: myDocs.length, alDia: okDocs, porcentaje: docsPct,
                     pendientes: myDocs.filter((d) => !DOC_OK.includes(d.status)).map((d) => ({ nombre: d.document?.name, estado: d.status })),
@@ -166,13 +186,13 @@ function buildCumplimiento({ rows, staff, docs, incidents, anio, semestre, withD
 
 async function getCumplimiento({ anio, semestre, withDetail = false } = {}) {
     const year = Number(anio) || new Date().getFullYear();
-    const sem = Number(semestre) === 2 ? 2 : 1;
+    const sem = [0, 2].includes(Number(semestre)) ? Number(semestre) : 1;
     const { start, end } = semesterBounds(year, sem);
     // Rango por createdAt ampliado: la fecha de la evaluación es `updatedAt`.
     const rows = await EvaluationService.getEvaluationsByCompany(undefined, new Date(start.getTime() - 45 * 864e5), new Date(end.getTime() + 45 * 864e5));
     const staff = await Staff.findAll({
         where: { active: true },
-        attributes: ['id', 'firstName', 'lastName', 'dateEntry'],
+        attributes: ['id', 'firstName', 'lastName', 'email', 'dateEntry'],
         include: [{ model: Positions, as: 'staff_position', attributes: ['name'] }],
     });
     const docs = await StaffDocumentation.findAll({

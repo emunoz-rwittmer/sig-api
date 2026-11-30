@@ -17,9 +17,10 @@ const generateBonoExcel = async (req, res, next) => {
         if (!personas.length) throw new AppError('Sin datos del bono para esa selección', 404);
 
         const min = data.minScore;
-        const [q1, q2] = personas[0].trimestres.map((t) => t.trimestre);
+        const quarters = personas[0].trimestres.map((t) => t.trimestre);
         const alcance = staffId ? personas[0].nombre : 'Reporte general';
-        const sem = data.semestre === 1 ? '1er semestre (T1 + T2)' : '2do semestre (T3 + T4)';
+        const sem = { 0: 'Año completo (T1 – T4)', 1: '1er semestre (T1 + T2)', 2: '2do semestre (T3 + T4)' }[data.semestre];
+        const periodo = data.semestre === 0 ? 'año' : 'semestre';
         const stamp = nowStamp();
         const score = { kind: 'score', tone: scoreTone(min) };
         const head = (extra) => ({
@@ -32,8 +33,8 @@ const generateBonoExcel = async (req, res, next) => {
         // --- Resumen: franja de KPIs y tabla debajo
         const resCols = [
             { title: 'Persona', width: 30 }, { title: 'Rol', width: 13, kind: 'center' }, { title: 'Fecha de ingreso', width: 15, kind: 'date' },
-            { title: 'Todo el año', width: 11, kind: 'yn' }, { title: `Nota ${q1}`, width: 10, ...score }, { title: `Nota ${q2}`, width: 10, ...score },
-            { title: 'Nota semestre', width: 12, ...score }, { title: 'Documentos al día', width: 13, kind: 'pct' },
+            { title: 'Todo el año', width: 11, kind: 'yn' }, ...quarters.map((q) => ({ title: `Nota ${q}`, width: 10, ...score })),
+            { title: `Nota ${periodo}`, width: 12, ...score }, { title: 'Cumplimiento', width: 13, kind: 'pct' }, { title: 'Documentos al día', width: 13, kind: 'pct' },
             { title: 'Memos / incumpl.', width: 12, kind: 'center' }, { title: 'Apto al bono', width: 12, kind: 'yn' }, { title: 'Motivos', width: 70 },
         ];
         const resumen = newSheet(wb, st, { name: 'Resumen', title: 'Cumplimiento del bono de desempeño', ...head(), widths: widthsOf(resCols), footer: 'Cumplimiento del bono de desempeño' });
@@ -47,8 +48,8 @@ const generateBonoExcel = async (req, res, next) => {
             { label: 'Nota promedio', value: promedio, kind: 'score' },
         ]);
         writeTable(resumen, st, tableRow, resCols, personas.map((p) => [
-            p.nombre, ROL[p.rol], p.fechaIngreso, p.todoElAnio ? 'Sí' : 'No', p.trimestres[0].valor, p.trimestres[1].valor, p.nota,
-            p.documentos.porcentaje, p.incidencias.length, p.apto ? 'Sí' : 'No', p.razones.join(' | ') || 'Cumple todos los criterios',
+            p.nombre, ROL[p.rol], p.fechaIngreso, p.todoElAnio ? 'Sí' : 'No', ...p.trimestres.map((t) => t.valor), p.nota,
+            p.cumplimiento.porcentaje, p.documentos.porcentaje, p.incidencias.length, p.apto ? 'Sí' : 'No', p.razones.join(' | ') || 'Cumple todos los criterios',
         ]));
 
         // --- Evaluaciones
@@ -61,7 +62,7 @@ const generateBonoExcel = async (req, res, next) => {
         writeTable(ev, st, FIRST_ROW, evCols, personas.flatMap((p) => p.evaluaciones.map((e) => [
             p.nombre, ROL[p.rol], e.label, p.criterios.find((c) => c.key === e.criterio)?.informativo ? 'No (informativo)' : 'Sí',
             e.trimestre, e.fecha, e.evaluador, e.formulario, e.yate, e.empresa, e.semana, e.puntaje, e.comentario,
-        ])), { emptyText: 'Sin evaluaciones en el semestre' });
+        ])), { emptyText: `Sin evaluaciones en el ${periodo}` });
 
         // --- Respuestas
         const rsCols = [
@@ -82,7 +83,7 @@ const generateBonoExcel = async (req, res, next) => {
         ]), { emptyText: 'Sin memos ni documentos pendientes' });
 
         const name = staffId ? personas[0].nombre.replace(/[^\w]+/g, '_') : 'general';
-        await sendWorkbook(res, wb, `bono_${data.anio}_S${data.semestre}_${name}.xlsx`);
+        await sendWorkbook(res, wb, `bono_${data.anio}_${data.semestre === 0 ? 'anual' : `S${data.semestre}`}_${name}.xlsx`);
     } catch (error) {
         next(error);
     }
