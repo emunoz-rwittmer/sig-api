@@ -5,6 +5,7 @@ const XLSX = require('xlsx');
 const { sendEmailNewOrder, sendConfirmationEmail, sendDispatchEmail, sendEmailOrderNovelties } = require('../../../mails/mailer');
 const Staffervice = require('../../../services/catalogs/staff.services');
 const AppError = require('../../../errors/AppError');
+const { buildOrderNoveltiesPDF } = require('../../../services/operations/orders/orderNoveltiesPDF');
 
 const decodeId = (value, fieldName) => {
     let id;
@@ -117,6 +118,18 @@ const updateOrder = async (req, res, next) => {
     }
 }
 
+const getNoveltiesPdf = async (req, res, next) => {
+    try {
+        const orderId = decodeId(req.params.order_id, 'order_id');
+        const { buffer, order } = await buildOrderNoveltiesPDF(orderId);
+        res.setHeader('Content-Type', 'application/pdf');
+        res.setHeader('Content-Disposition', `inline; filename="Novedades_${String(order.name ?? order.id).replace(/[^\w-]+/g, '_')}.pdf"`);
+        res.send(buffer);
+    } catch (error) {
+        next(error);
+    }
+}
+
 const markItemUndelivered = async (req, res, next) => {
     try {
         const orderId = decodeId(req.params.order_id, 'order_id');
@@ -147,6 +160,7 @@ const OrderController = {
     createOrder,
     updateOrder,
     markItemUndelivered,
+    getNoveltiesPdf,
     deleteItem
 }
 module.exports = OrderController

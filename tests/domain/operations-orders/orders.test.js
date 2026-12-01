@@ -369,3 +369,25 @@ describe('Finalizar pedido con faltantes', () => {
         expect(response.body[0].entered).toBe(6);
     });
 });
+
+describe('GET /api/orders/:order_id/novelties-pdf', () => {
+    it('devuelve el PDF de novedades', async () => {
+        const order = await createOrderFixture({ status: 'Procesado' });
+        await createOrderItemFixture(order.id, { quantity: 6, status: 'parcial' });
+        await createOrderItemFixture(order.id, { quantity: 8, undeliveredQuantity: 2, status: 'ingresado' });
+
+        const response = await auth(
+            request(app).get(`/api/orders/${Utils.encode(order.id)}/novelties-pdf`)
+                .buffer(true).parse((res, done) => { const chunks = []; res.on('data', c => chunks.push(c)); res.on('end', () => done(null, Buffer.concat(chunks))); })
+        );
+
+        expect(response.status).toBe(200);
+        expect(response.headers['content-type']).toContain('application/pdf');
+        expect(response.body.subarray(0, 4).toString()).toBe('%PDF');
+    });
+
+    it('devuelve 404 si el pedido no existe', async () => {
+        const response = await auth(request(app).get(`/api/orders/${Utils.encode(999999)}/novelties-pdf`));
+        expect(response.status).toBe(404);
+    });
+});

@@ -184,6 +184,30 @@ router.get('/:order_id',OrderController.getOrderById);
  *         description: ID codificado inválido
  */
 router.get('/:order_id/dispatch-summary', OrderController.getDispatchSummary);
+/**
+ * @openapi
+ * /orders/{order_id}/novelties-pdf:
+ *   get:
+ *     summary: PDF con los faltantes y lo no entregado del pedido
+ *     tags: [Orders]
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: order_id
+ *         required: true
+ *         schema:
+ *           type: string
+ *         description: ID de orden codificado (hashids)
+ *     responses:
+ *       200:
+ *         description: PDF de novedades
+ *         content:
+ *           application/pdf: {}
+ *       404:
+ *         description: Pedido no encontrado
+ */
+router.get('/:order_id/novelties-pdf', OrderController.getNoveltiesPdf);
 router.post('/', requireAccess([[ORDERS, 'edit']]), uploadExcelFile, OrderController.createOrder);
 /**
  * @openapi
