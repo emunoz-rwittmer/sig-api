@@ -2,7 +2,7 @@ const OrderService = require('../../../services/operations/orders/orders.service
 const Utils = require('../../../utils/Utils');
 const CompanyService = require('../../../services/catalogs/company.services');
 const XLSX = require('xlsx');
-const { sendEmailNewOrder, sendConfirmationEmail, sendDispatchEmail } = require('../../../mails/mailer');
+const { sendEmailNewOrder, sendConfirmationEmail, sendDispatchEmail, sendEmailOrderNovelties } = require('../../../mails/mailer');
 const Staffervice = require('../../../services/catalogs/staff.services');
 const AppError = require('../../../errors/AppError');
 
@@ -107,6 +107,22 @@ const updateOrder = async (req, res, next) => {
             where: { id: orderId },
         });
         if (affectedRows === 0) throw new AppError('Orden no encontrada', 404);
+        // El aviso de faltantes no debe impedir el cierre: si falla, solo se registra.
+        if (data.status === 'Procesado' && await OrderService.hasShortfall(orderId)) {
+            Promise.resolve(sendEmailOrderNovelties(orderId)).catch((error) => console.error('Correo de novedades:', error));
+        }
+        res.status(200).json({ data: 'resource updated successfully' });
+    } catch (error) {
+        next(error);
+    }
+}
+
+const markItemUndelivered = async (req, res, next) => {
+    try {
+        const orderId = decodeId(req.params.order_id, 'order_id');
+        const itemId = Number(req.params.item_id);
+        if (!Number.isInteger(itemId) || itemId <= 0) throw new AppError('item_id inválido', 400);
+        await OrderService.markItemUndelivered(orderId, itemId);
         res.status(200).json({ data: 'resource updated successfully' });
     } catch (error) {
         next(error);
@@ -130,6 +146,7 @@ const OrderController = {
     getDispatchSummary,
     createOrder,
     updateOrder,
+    markItemUndelivered,
     deleteItem
 }
 module.exports = OrderController
