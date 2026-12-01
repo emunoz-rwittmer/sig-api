@@ -10,6 +10,7 @@ const Transaction = require('../../../models/operations/inventory/transaction.mo
 const Product = require('../../../models/operations/inventory/product.models');
 const AppError = require('../../../errors/AppError');
 const { TRANSIT_WAREHOUSE_ID } = require('../../../utils/warehouses');
+const { itemShortfall } = require('../../../utils/orderShortfall');
 
 class OrderService {
     static async getAllOrders() {
@@ -42,7 +43,7 @@ class OrderService {
                 include: [{
                     model: orderItems,
                     as: 'orderItems',
-                    attributes: ['id', 'sku', 'product', 'quantity', 'originalQuantity', 'status'],
+                    attributes: ['id', 'sku', 'product', 'quantity', 'originalQuantity', 'undeliveredQuantity', 'status'],
                 },
                 {
                     model: Company,
@@ -123,7 +124,7 @@ class OrderService {
             const sku = normalizeSku(item.sku);
             const row = rows.get(sku) ?? { sku, product: item.product, productId: productBySku.get(sku)?.id ?? null, ordered: 0, entered: 0 };
             row.ordered += Number(item.originalQuantity ?? item.quantity) || 0;
-            if (item.status === 'ingresado') row.entered += Number(item.quantity) || 0;
+            if (item.status !== 'en espera') row.entered += Number(item.quantity) || 0;
             rows.set(sku, row);
         }
 
@@ -148,6 +149,29 @@ class OrderService {
     }
 
     // Items by orders
+
+    // Lo que falta del ítem queda como "no entregado" por el proveedor. Un ítem sin
+    // ingresos todavía guarda la cantidad del Excel: no recibió nada.
+    static async markItemUndelivered(orderId, itemId) {
+        return db.transaction(async (transaction) => {
+            const item = await orderItems.findOne({ where: { id: itemId, orderId }, transaction, lock: transaction.LOCK.UPDATE });
+            if (!item) throw new AppError('Ítem no encontrado en este pedido', 404);
+            const received = item.status === 'en espera' ? 0 : Number(item.quantity) || 0;
+            const shortfall = itemShortfall({ ...item.get(), quantity: received });
+            if (!shortfall) throw new AppError('El ítem no tiene faltante', 400);
+            return item.update({
+                quantity: received,
+                undeliveredQuantity: (Number(item.undeliveredQuantity) || 0) + shortfall,
+                status: 'ingresado',
+            }, { transaction });
+        });
+    }
+
+    // Novedad: faltante pendiente o algo marcado como no entregado.
+    static async hasNovelties(orderId) {
+        const items = await orderItems.findAll({ where: { orderId } });
+        return items.some(item => item.status !== 'en espera' && (itemShortfall(item) > 0 || Number(item.undeliveredQuantity) > 0));
+    }
 
     static async deleteItem(itemId) {
         try {

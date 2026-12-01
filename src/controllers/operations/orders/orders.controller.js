@@ -2,9 +2,10 @@ const OrderService = require('../../../services/operations/orders/orders.service
 const Utils = require('../../../utils/Utils');
 const CompanyService = require('../../../services/catalogs/company.services');
 const XLSX = require('xlsx');
-const { sendEmailNewOrder, sendConfirmationEmail, sendDispatchEmail } = require('../../../mails/mailer');
+const { sendEmailNewOrder, sendConfirmationEmail, sendDispatchEmail, sendEmailOrderNovelties } = require('../../../mails/mailer');
 const Staffervice = require('../../../services/catalogs/staff.services');
 const AppError = require('../../../errors/AppError');
+const { buildOrderNoveltiesPDF } = require('../../../services/operations/orders/orderNoveltiesPDF');
 
 const decodeId = (value, fieldName) => {
     let id;
@@ -107,6 +108,41 @@ const updateOrder = async (req, res, next) => {
             where: { id: orderId },
         });
         if (affectedRows === 0) throw new AppError('Orden no encontrada', 404);
+        // El aviso de faltantes no debe impedir el cierre: si falla, solo se registra.
+        // El pedido ya quedó cerrado: el aviso de novedades nunca debe convertir esto en un error.
+        if (data.status === 'Procesado') {
+            try {
+                if (await OrderService.hasNovelties(orderId)) {
+                    Promise.resolve(sendEmailOrderNovelties(orderId)).catch((error) => console.error('Correo de novedades:', error));
+                }
+            } catch (error) {
+                console.error('Correo de novedades:', error);
+            }
+        }
+        res.status(200).json({ data: 'resource updated successfully' });
+    } catch (error) {
+        next(error);
+    }
+}
+
+const getNoveltiesPdf = async (req, res, next) => {
+    try {
+        const orderId = decodeId(req.params.order_id, 'order_id');
+        const { buffer, order } = await buildOrderNoveltiesPDF(orderId);
+        res.setHeader('Content-Type', 'application/pdf');
+        res.setHeader('Content-Disposition', `inline; filename="Novedades_${String(order.name ?? order.id).replace(/[^\w-]+/g, '_')}.pdf"`);
+        res.send(buffer);
+    } catch (error) {
+        next(error);
+    }
+}
+
+const markItemUndelivered = async (req, res, next) => {
+    try {
+        const orderId = decodeId(req.params.order_id, 'order_id');
+        const itemId = Number(req.params.item_id);
+        if (!Number.isInteger(itemId) || itemId <= 0) throw new AppError('item_id inválido', 400);
+        await OrderService.markItemUndelivered(orderId, itemId);
         res.status(200).json({ data: 'resource updated successfully' });
     } catch (error) {
         next(error);
@@ -130,6 +166,8 @@ const OrderController = {
     getDispatchSummary,
     createOrder,
     updateOrder,
+    markItemUndelivered,
+    getNoveltiesPdf,
     deleteItem
 }
 module.exports = OrderController

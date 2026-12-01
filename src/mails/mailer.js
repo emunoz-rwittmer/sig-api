@@ -164,6 +164,26 @@ const sendEmailRegisterNovelty = (counter, observations) => {
     });
 }
 
+// Requiere aquí para no cargar modelos al importar el mailer.
+const sendEmailOrderNovelties = async (orderId) => {
+    const { buildOrderNoveltiesPDF } = require('../services/operations/orders/orderNoveltiesPDF');
+    const { buffer, order, rows } = await buildOrderNoveltiesPDF(orderId);
+    const cc = [RECIPIENTS.edwin, RECIPIENTS.belen].filter(email => email !== order.responsible?.email);
+    return sendMail({
+        to: order.responsible?.email || RECIPIENTS.edwin,
+        from: FROM_EMAIL,
+        cc: order.responsible?.email ? cc : [RECIPIENTS.belen],
+        subject: `Pedido ${order.name}: novedades de recepción`,
+        html: MailsOrder.htmlOrderNovelties(order, rows),
+        attachments: [{
+            content: buffer.toString('base64'),
+            filename: `Novedades_${String(order.name ?? order.id).replace(/[^\w-]+/g, '_')}.pdf`,
+            type: 'application/pdf',
+            disposition: 'attachment',
+        }],
+    });
+}
+
 const sendEmailNewRequest = (companyName) => {
     const html = MailsOrder.htmlNewRequest(companyName)
     return sendMail({
@@ -304,6 +324,7 @@ module.exports = {
     sendEmailPasswordStaff,
     sendEmailNewOrder,
     sendEmailRegisterNovelty,
+    sendEmailOrderNovelties,
     sendConfirmationEmail,
     sendDispatchEmail,
     sendEmailNewRequest,

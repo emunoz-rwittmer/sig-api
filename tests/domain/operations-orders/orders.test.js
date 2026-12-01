@@ -2,7 +2,9 @@ jest.mock('../../../src/mails/mailer', () => ({
     sendEmailNewOrder: jest.fn(),
     sendConfirmationEmail: jest.fn(),
     sendDispatchEmail: jest.fn(),
+    sendEmailOrderNovelties: jest.fn().mockResolvedValue(),
 }));
+const { sendEmailOrderNovelties } = require('../../../src/mails/mailer');
 
 const request = require('supertest');
 const XLSX = require('xlsx');
@@ -276,5 +278,125 @@ describe('POST /api/orders — crear orden', () => {
         const response = await request(app).post('/api/orders');
 
         expect(response.status).toBe(403);
+    });
+});
+
+describe('PUT /api/orders/:order_id/items/:item_id/undelivered — marcar faltante como no entregado', () => {
+    it('registra el faltante como no entregado y cierra el ítem', async () => {
+        const order = await createOrderFixture();
+        const item = await createOrderItemFixture(order.id, { quantity: 6, status: 'parcial' });
+
+        const response = await auth(request(app).put(`/api/orders/${Utils.encode(order.id)}/items/${item.id}/undelivered`));
+
+        expect(response.status).toBe(200);
+        const refreshed = await orderItems.findByPk(item.id);
+        expect(refreshed.undeliveredQuantity).toBe(4);
+        expect(refreshed.quantity).toBe(6);
+        expect(refreshed.status).toBe('ingresado');
+    });
+
+    it('un ítem en espera queda todo como no entregado', async () => {
+        const order = await createOrderFixture();
+        const item = await createOrderItemFixture(order.id, { quantity: 10, status: 'en espera' });
+
+        const response = await auth(request(app).put(`/api/orders/${Utils.encode(order.id)}/items/${item.id}/undelivered`));
+
+        expect(response.status).toBe(200);
+        const refreshed = await orderItems.findByPk(item.id);
+        expect(refreshed.quantity).toBe(0);
+        expect(refreshed.undeliveredQuantity).toBe(10);
+        expect(refreshed.status).toBe('ingresado');
+    });
+
+    it('devuelve 400 si el ítem no tiene faltante', async () => {
+        const order = await createOrderFixture();
+        const item = await createOrderItemFixture(order.id, { status: 'ingresado' });
+
+        const response = await auth(request(app).put(`/api/orders/${Utils.encode(order.id)}/items/${item.id}/undelivered`));
+
+        expect(response.status).toBe(400);
+    });
+
+    it('devuelve 404 si el ítem no es de ese pedido', async () => {
+        const order = await createOrderFixture();
+        const other = await createOrderFixture();
+        const item = await createOrderItemFixture(other.id, { quantity: 6, status: 'parcial' });
+
+        const response = await auth(request(app).put(`/api/orders/${Utils.encode(order.id)}/items/${item.id}/undelivered`));
+
+        expect(response.status).toBe(404);
+        expect((await orderItems.findByPk(item.id)).undeliveredQuantity).toBe(0);
+    });
+
+    it('devuelve 403 sin JWT', async () => {
+        const response = await request(app).put(`/api/orders/${Utils.encode(1)}/items/1/undelivered`);
+        expect(response.status).toBe(403);
+    });
+});
+
+describe('Finalizar pedido con faltantes', () => {
+    beforeEach(() => sendEmailOrderNovelties.mockClear());
+
+    it('envía el correo de novedades si queda algún faltante', async () => {
+        const order = await createOrderFixture({ status: 'Pendiente' });
+        await createOrderItemFixture(order.id, { quantity: 6, status: 'parcial' });
+
+        const response = await auth(
+            request(app).put(`/api/orders/${Utils.encode(order.id)}`).send({ status: 'Procesado', guide: 'G-1' })
+        );
+
+        expect(response.status).toBe(200);
+        expect(sendEmailOrderNovelties).toHaveBeenCalledTimes(1);
+        expect(sendEmailOrderNovelties).toHaveBeenCalledWith(order.id);
+    });
+
+    it('envía el correo aunque todo lo faltante ya esté marcado como no entregado', async () => {
+        const order = await createOrderFixture({ status: 'Pendiente' });
+        await createOrderItemFixture(order.id, { quantity: 6, undeliveredQuantity: 4, status: 'ingresado' });
+
+        await auth(request(app).put(`/api/orders/${Utils.encode(order.id)}`).send({ status: 'Procesado', guide: 'G-1' }));
+
+        expect(sendEmailOrderNovelties).toHaveBeenCalledWith(order.id);
+    });
+
+    it('no envía correo si todo llegó', async () => {
+        const order = await createOrderFixture({ status: 'Pendiente' });
+        await createOrderItemFixture(order.id, { status: 'ingresado' });
+
+        await auth(request(app).put(`/api/orders/${Utils.encode(order.id)}`).send({ status: 'Procesado', guide: 'G-1' }));
+
+        expect(sendEmailOrderNovelties).not.toHaveBeenCalled();
+    });
+
+    it('el cuadre de despacho cuenta lo recibido de los ítems parciales', async () => {
+        const order = await createOrderFixture({ status: 'Procesado' });
+        await createOrderItemFixture(order.id, { quantity: 6, status: 'parcial' });
+
+        const response = await auth(request(app).get(`/api/orders/${Utils.encode(order.id)}/dispatch-summary`));
+
+        expect(response.status).toBe(200);
+        expect(response.body[0].entered).toBe(6);
+    });
+});
+
+describe('GET /api/orders/:order_id/novelties-pdf', () => {
+    it('devuelve el PDF de novedades', async () => {
+        const order = await createOrderFixture({ status: 'Procesado' });
+        await createOrderItemFixture(order.id, { quantity: 6, status: 'parcial' });
+        await createOrderItemFixture(order.id, { quantity: 8, undeliveredQuantity: 2, status: 'ingresado' });
+
+        const response = await auth(
+            request(app).get(`/api/orders/${Utils.encode(order.id)}/novelties-pdf`)
+                .buffer(true).parse((res, done) => { const chunks = []; res.on('data', c => chunks.push(c)); res.on('end', () => done(null, Buffer.concat(chunks))); })
+        );
+
+        expect(response.status).toBe(200);
+        expect(response.headers['content-type']).toContain('application/pdf');
+        expect(response.body.subarray(0, 4).toString()).toBe('%PDF');
+    });
+
+    it('devuelve 404 si el pedido no existe', async () => {
+        const response = await auth(request(app).get(`/api/orders/${Utils.encode(999999)}/novelties-pdf`));
+        expect(response.status).toBe(404);
     });
 });

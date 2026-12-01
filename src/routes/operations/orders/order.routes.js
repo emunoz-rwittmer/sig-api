@@ -184,7 +184,60 @@ router.get('/:order_id',OrderController.getOrderById);
  *         description: ID codificado inválido
  */
 router.get('/:order_id/dispatch-summary', OrderController.getDispatchSummary);
+/**
+ * @openapi
+ * /orders/{order_id}/novelties-pdf:
+ *   get:
+ *     summary: PDF con los faltantes y lo no entregado del pedido
+ *     tags: [Orders]
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: order_id
+ *         required: true
+ *         schema:
+ *           type: string
+ *         description: ID de orden codificado (hashids)
+ *     responses:
+ *       200:
+ *         description: PDF de novedades
+ *         content:
+ *           application/pdf: {}
+ *       404:
+ *         description: Pedido no encontrado
+ */
+router.get('/:order_id/novelties-pdf', OrderController.getNoveltiesPdf);
 router.post('/', requireAccess([[ORDERS, 'edit']]), uploadExcelFile, OrderController.createOrder);
+/**
+ * @openapi
+ * /orders/{order_id}/items/{item_id}/undelivered:
+ *   put:
+ *     summary: Registrar el faltante del ítem como no entregado por el proveedor
+ *     tags: [Orders]
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: order_id
+ *         required: true
+ *         schema:
+ *           type: string
+ *         description: ID de orden codificado (hashids)
+ *       - in: path
+ *         name: item_id
+ *         required: true
+ *         schema:
+ *           type: integer
+ *     responses:
+ *       200:
+ *         description: Faltante registrado como no entregado
+ *       400:
+ *         description: ID inválido o el ítem no tiene faltante
+ *       404:
+ *         description: El ítem no pertenece al pedido
+ */
+router.put('/:order_id/items/:item_id/undelivered', requireAccess([[ORDERS, 'process']]), OrderController.markItemUndelivered);
 router.put('/:order_id', requireAccess([[ORDERS, 'edit'], [ORDERS, 'process']]), OrderController.updateOrder);
 
 //ITEMS ORDER
