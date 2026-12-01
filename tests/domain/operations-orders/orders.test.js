@@ -350,6 +350,15 @@ describe('Finalizar pedido con faltantes', () => {
         expect(sendEmailOrderNovelties).toHaveBeenCalledWith(order.id);
     });
 
+    it('envía el correo aunque todo lo faltante ya esté marcado como no entregado', async () => {
+        const order = await createOrderFixture({ status: 'Pendiente' });
+        await createOrderItemFixture(order.id, { quantity: 6, undeliveredQuantity: 4, status: 'ingresado' });
+
+        await auth(request(app).put(`/api/orders/${Utils.encode(order.id)}`).send({ status: 'Procesado', guide: 'G-1' }));
+
+        expect(sendEmailOrderNovelties).toHaveBeenCalledWith(order.id);
+    });
+
     it('no envía correo si todo llegó', async () => {
         const order = await createOrderFixture({ status: 'Pendiente' });
         await createOrderItemFixture(order.id, { status: 'ingresado' });

@@ -109,8 +109,15 @@ const updateOrder = async (req, res, next) => {
         });
         if (affectedRows === 0) throw new AppError('Orden no encontrada', 404);
         // El aviso de faltantes no debe impedir el cierre: si falla, solo se registra.
-        if (data.status === 'Procesado' && await OrderService.hasShortfall(orderId)) {
-            Promise.resolve(sendEmailOrderNovelties(orderId)).catch((error) => console.error('Correo de novedades:', error));
+        // El pedido ya quedó cerrado: el aviso de novedades nunca debe convertir esto en un error.
+        if (data.status === 'Procesado') {
+            try {
+                if (await OrderService.hasNovelties(orderId)) {
+                    Promise.resolve(sendEmailOrderNovelties(orderId)).catch((error) => console.error('Correo de novedades:', error));
+                }
+            } catch (error) {
+                console.error('Correo de novedades:', error);
+            }
         }
         res.status(200).json({ data: 'resource updated successfully' });
     } catch (error) {

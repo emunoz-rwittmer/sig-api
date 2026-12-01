@@ -302,9 +302,9 @@ describe('POST /api/transactions/productEntryInWarehouse/:warehouse_id', () => {
         const item = await createOrderItemFixture(order.id);
         const staff = await createStaffFixture();
         const s = suffix();
-        const send = (quantity) => auth(
+        const send = (quantity, receivedBefore) => auth(
             request(app).post(`/api/transactions/productEntryInWarehouse/${warehouse.id}`)
-                .send({ id: item.id, product: `Producto-${s}`, sku: `NEW-${s}`, quantity, user: Utils.encode(staff.id) })
+                .send({ id: item.id, product: `Producto-${s}`, sku: `NEW-${s}`, quantity, receivedBefore, user: Utils.encode(staff.id) })
         );
 
         expect((await send(6)).status).toBe(200);
@@ -312,7 +312,7 @@ describe('POST /api/transactions/productEntryInWarehouse/:warehouse_id', () => {
         expect(refreshed.status).toBe('parcial');
         expect(refreshed.quantity).toBe(6);
 
-        expect((await send(4)).status).toBe(200);
+        expect((await send(4, 6)).status).toBe(200);
         refreshed = await orderItems.findByPk(item.id);
         expect(refreshed.status).toBe('ingresado');
         expect(refreshed.quantity).toBe(10);
@@ -328,17 +328,39 @@ describe('POST /api/transactions/productEntryInWarehouse/:warehouse_id', () => {
         const item = await createOrderItemFixture(order.id);
         const staff = await createStaffFixture();
         const s = suffix();
-        const send = (quantity) => auth(
+        const send = (quantity, receivedBefore) => auth(
             request(app).post(`/api/transactions/productEntryInWarehouse/${warehouse.id}`)
-                .send({ id: item.id, product: `Producto-${s}`, sku: `NEW-${s}`, quantity, user: Utils.encode(staff.id) })
+                .send({ id: item.id, product: `Producto-${s}`, sku: `NEW-${s}`, quantity, receivedBefore, user: Utils.encode(staff.id) })
         );
 
         expect((await send(6)).status).toBe(200);
         const stockAfterFirst = await Stock.findOne({ where: { warehouseId: warehouse.id } });
 
-        const second = await send(5);
+        const second = await send(5, 6);
         expect(second.status).toBe(400);
         expect(Number((await Stock.findByPk(stockAfterFirst.id)).quantity)).toBe(Number(stockAfterFirst.quantity));
+    });
+
+    it('rechaza un primer ingreso repetido y un faltante enviado dos veces, sin duplicar stock', async () => {
+        const warehouse = await createWarehouseFixture();
+        const order = await createOrderFixture();
+        const item = await createOrderItemFixture(order.id);
+        const staff = await createStaffFixture();
+        const s = suffix();
+        const send = (quantity, receivedBefore) => auth(
+            request(app).post(`/api/transactions/productEntryInWarehouse/${warehouse.id}`)
+                .send({ id: item.id, product: `Producto-${s}`, sku: `NEW-${s}`, quantity, receivedBefore, user: Utils.encode(staff.id) })
+        );
+
+        expect((await send(3)).status).toBe(200);
+        expect((await send(3)).status).toBe(400); // reintento del primer ingreso
+        expect((await send(2, 3)).status).toBe(200);
+        expect((await send(2, 3)).status).toBe(400); // doble clic en el faltante
+
+        const refreshed = await orderItems.findByPk(item.id);
+        expect(refreshed.quantity).toBe(5);
+        const stock = await Stock.findOne({ where: { warehouseId: warehouse.id } });
+        expect(Number(stock.quantity)).toBe(5);
     });
 
     it('devuelve 400 al reingresar un ítem completo (doble clic), sin corromper el stock', async () => {
@@ -376,7 +398,7 @@ describe('POST /api/transactions/productEntryInWarehouse/:warehouse_id', () => {
 
         const response = await auth(
             request(app).post(`/api/transactions/productEntryInWarehouse/${warehouse.id}`)
-                .send({ id: item.id, product: `Producto-${s}`, sku: `NEW-${s}`, quantity: 4, user: Utils.encode(staff.id) })
+                .send({ id: item.id, product: `Producto-${s}`, sku: `NEW-${s}`, quantity: 4, receivedBefore: 6, user: Utils.encode(staff.id) })
         );
 
         expect(response.status).toBe(200);

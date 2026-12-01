@@ -167,9 +167,10 @@ class OrderService {
         });
     }
 
-    static async hasShortfall(orderId) {
+    // Novedad: faltante pendiente o algo marcado como no entregado.
+    static async hasNovelties(orderId) {
         const items = await orderItems.findAll({ where: { orderId } });
-        return items.some(item => item.status !== 'en espera' && itemShortfall(item) > 0);
+        return items.some(item => item.status !== 'en espera' && (itemShortfall(item) > 0 || Number(item.undeliveredQuantity) > 0));
     }
 
     static async deleteItem(itemId) {

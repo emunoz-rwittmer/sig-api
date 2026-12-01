@@ -23,7 +23,7 @@ const decodeId = (value, fieldName) => {
 const productEntryInWarehouse = async (req, res, next) => {
     try {
         const warehouseId = Number(req.params.warehouse_id);
-        const { id: orderItemId, product, sku, quantity, companyId, user } = req.body;
+        const { id: orderItemId, product, sku, quantity, companyId, user, receivedBefore } = req.body;
 
         if (!warehouseId || !orderItemId) {
             throw new AppError('Invalid warehouse or order item', 400);
@@ -60,7 +60,8 @@ const productEntryInWarehouse = async (req, res, next) => {
             productData,
             stockData,
             transactionData,
-            orderItemId
+            orderItemId,
+            receivedBefore
         );
 
         res.status(200).json({ data: result.message });
