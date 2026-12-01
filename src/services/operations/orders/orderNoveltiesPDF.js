@@ -84,7 +84,7 @@ const drawMeta = (doc, order, y) => {
     fields.forEach(([label, value], index) => {
         const x = MARGIN + index * colWidth;
         doc.fillColor(C.muted).font('Helvetica-Bold').fontSize(7.5).text(label.toUpperCase(), x, y, { characterSpacing: 0.6 });
-        doc.fillColor(C.navy).font('Helvetica-Bold').fontSize(10).text(value, x, y + 12, { width: colWidth - 10, ellipsis: true });
+        doc.fillColor(C.navy).font('Helvetica-Bold').fontSize(10).text(value, x, y + 12, { width: colWidth - 10, height: 13, ellipsis: true });
     });
     return y + 40;
 };
@@ -130,7 +130,7 @@ const drawRow = (doc, row, index, y) => {
         if (column.key === 'undelivered' && value > 0) { color = C.amber; font = 'Helvetica-Bold'; }
         if (column.key === 'product') { color = C.navy; font = 'Helvetica-Bold'; }
         doc.fillColor(color).font(font).fontSize(8.5)
-            .text(String(value), x + 6, y + 9, { width: column.width - 12, align: column.align ?? 'left', lineBreak: false, ellipsis: true });
+            .text(String(value), x + 6, y + 9, { width: column.width - 12, height: 11, align: column.align ?? 'left', ellipsis: true });
         x += column.width;
     }
     doc.moveTo(MARGIN, y + height).lineTo(doc.page.width - MARGIN, y + height).lineWidth(0.5).strokeColor(C.line).stroke();
