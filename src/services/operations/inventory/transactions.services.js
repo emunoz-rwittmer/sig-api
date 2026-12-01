@@ -1,3 +1,4 @@
+const { Op } = require('sequelize');
 const Product = require('../../../models/operations/inventory/product.models');
 const Stock = require('../../../models/operations/inventory/stock.models');
 const Transaction = require('../../../models/operations/inventory/transaction.models');
@@ -7,6 +8,8 @@ const Register = require('../../../models/operations/inventory/register.models')
 const Quantity = require('../../../utils/quantity');
 const AppError = require('../../../errors/AppError');
 const OrderService = require('../orders/orders.services');
+const Order = require('../../../models/operations/orders/order.models');
+const { itemShortfall, itemStatus } = require('../../../utils/orderShortfall');
 const { TRANSIT_WAREHOUSE_ID } = require('../../../utils/warehouses');
 
 class TransactionService {
@@ -31,6 +34,33 @@ class TransactionService {
             if (!Number.isFinite(quantity) || quantity <= 0) {
                 throw new AppError('Cantidad debe ser un número mayor a 0', 400);
             }
+
+            // El ítem se bloquea primero: decide si el ingreso es el primero o un faltante.
+            const orderItem = await orderItems.findOne({
+                where: { id: orderItemId },
+                transaction: t,
+                lock: t.LOCK.UPDATE
+            });
+
+            if (!orderItem) {
+                throw new AppError('Elemento de orden no encontrado', 400);
+            }
+            if (orderItem.status === 'ingresado') {
+                throw new AppError('El ítem ya está ingresado completo', 400);
+            }
+            const isFirstEntry = orderItem.status === 'en espera';
+            // El sobrante solo se acepta en la primera entrega; después solo el faltante.
+            if (!isFirstEntry && quantity > itemShortfall(orderItem)) {
+                throw new AppError(`Solo faltan ${itemShortfall(orderItem)} unidades de este ítem`, 400);
+            }
+            const previousEntries = isFirstEntry ? 0 : await Transaction.count({
+                where: { referenceId: { [Op.regexp]: `^ORDER_ITEM_${orderItem.id}(_[0-9]+)?$` } },
+                transaction: t
+            });
+            transactionData = {
+                ...transactionData,
+                referenceId: previousEntries ? `ORDER_ITEM_${orderItem.id}_${previousEntries + 1}` : `ORDER_ITEM_${orderItem.id}`
+            };
 
             const productAttributes = {
                 ...productData,
@@ -103,23 +133,16 @@ class TransactionService {
                 { transaction: t }
             );
 
-            const orderItem = await orderItems.findOne({
-                where: { id: orderItemId },
-                transaction: t,
-                lock: t.LOCK.UPDATE
-            });
-
-            if (!orderItem) {
-                throw new AppError('Elemento de orden no encontrado', 400);
-            }
-
+            const received = isFirstEntry ? quantity : Number(orderItem.quantity) + quantity;
             await orderItem.update(
-                {
-                    status: 'ingresado',
-                    normalizedQty
-                },
+                { quantity: received, status: itemStatus({ ...orderItem.get(), quantity: received }) },
                 { transaction: t }
             );
+
+            // Lo que entra a un pedido ya distribuido queda pendiente de despacho otra vez.
+            if (!isFirstEntry) {
+                await Order.update({ status: 'Procesado' }, { where: { id: orderItem.orderId, status: 'Distribuido' }, transaction: t });
+            }
 
             await t.commit();
 

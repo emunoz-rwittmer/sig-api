@@ -53,8 +53,7 @@ const productEntryInWarehouse = async (req, res, next) => {
             type: 'IN',
             warehouseToId: warehouseId,
             quantity: parsedQuantity,
-            userId: user ? decodeId(user, 'user') : undefined,
-            referenceId: `ORDER_ITEM_${orderItemId}`
+            userId: user ? decodeId(user, 'user') : undefined
         };
 
         const result = await TransactionService.productEntryInWarehouse(

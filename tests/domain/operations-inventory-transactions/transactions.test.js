@@ -205,7 +205,7 @@ describe('POST /api/transactions/productEntryInWarehouse/:warehouse_id', () => {
         const response = await auth(
             request(app)
                 .post(`/api/transactions/productEntryInWarehouse/${warehouse.id}`)
-                .send({ id: item.id, product: `Producto-${s}`, sku: `NEW-${s}`, quantity: 5, user: Utils.encode(staff.id) })
+                .send({ id: item.id, product: `Producto-${s}`, sku: `NEW-${s}`, quantity: 10, user: Utils.encode(staff.id) })
         );
 
         expect(response.status).toBe(200);
@@ -296,13 +296,58 @@ describe('POST /api/transactions/productEntryInWarehouse/:warehouse_id', () => {
         expect(response.body.error.code).toBe('AppError');
     });
 
-    it('devuelve 400 con referenceId duplicado, sin corromper el stock', async () => {
+    it('ingresa en parciales: primero queda parcial, el faltante lo completa con su propia referencia', async () => {
         const warehouse = await createWarehouseFixture();
         const order = await createOrderFixture();
         const item = await createOrderItemFixture(order.id);
         const staff = await createStaffFixture();
         const s = suffix();
-        const body = { id: item.id, product: `Producto-${s}`, sku: `NEW-${s}`, quantity: 5, user: Utils.encode(staff.id) };
+        const send = (quantity) => auth(
+            request(app).post(`/api/transactions/productEntryInWarehouse/${warehouse.id}`)
+                .send({ id: item.id, product: `Producto-${s}`, sku: `NEW-${s}`, quantity, user: Utils.encode(staff.id) })
+        );
+
+        expect((await send(6)).status).toBe(200);
+        let refreshed = await orderItems.findByPk(item.id);
+        expect(refreshed.status).toBe('parcial');
+        expect(refreshed.quantity).toBe(6);
+
+        expect((await send(4)).status).toBe(200);
+        refreshed = await orderItems.findByPk(item.id);
+        expect(refreshed.status).toBe('ingresado');
+        expect(refreshed.quantity).toBe(10);
+
+        const refs = (await Transaction.findAll({ where: { productId: (await Product.findOne({ where: { sku: `NEW-${s}` } })).id } }))
+            .map(transaction => transaction.referenceId).sort();
+        expect(refs).toEqual([`ORDER_ITEM_${item.id}`, `ORDER_ITEM_${item.id}_2`]);
+    });
+
+    it('devuelve 400 si el ingreso posterior supera el faltante, sin tocar el stock', async () => {
+        const warehouse = await createWarehouseFixture();
+        const order = await createOrderFixture();
+        const item = await createOrderItemFixture(order.id);
+        const staff = await createStaffFixture();
+        const s = suffix();
+        const send = (quantity) => auth(
+            request(app).post(`/api/transactions/productEntryInWarehouse/${warehouse.id}`)
+                .send({ id: item.id, product: `Producto-${s}`, sku: `NEW-${s}`, quantity, user: Utils.encode(staff.id) })
+        );
+
+        expect((await send(6)).status).toBe(200);
+        const stockAfterFirst = await Stock.findOne({ where: { warehouseId: warehouse.id } });
+
+        const second = await send(5);
+        expect(second.status).toBe(400);
+        expect(Number((await Stock.findByPk(stockAfterFirst.id)).quantity)).toBe(Number(stockAfterFirst.quantity));
+    });
+
+    it('devuelve 400 al reingresar un ítem completo (doble clic), sin corromper el stock', async () => {
+        const warehouse = await createWarehouseFixture();
+        const order = await createOrderFixture();
+        const item = await createOrderItemFixture(order.id);
+        const staff = await createStaffFixture();
+        const s = suffix();
+        const body = { id: item.id, product: `Producto-${s}`, sku: `NEW-${s}`, quantity: 10, user: Utils.encode(staff.id) };
 
         const first = await auth(
             request(app).post(`/api/transactions/productEntryInWarehouse/${warehouse.id}`).send(body)
@@ -320,6 +365,22 @@ describe('POST /api/transactions/productEntryInWarehouse/:warehouse_id', () => {
 
         const stockAfterSecond = await Stock.findByPk(stockAfterFirst.id);
         expect(Number(stockAfterSecond.quantity)).toBe(Number(stockAfterFirst.quantity));
+    });
+
+    it('un faltante que entra a un pedido Distribuido lo devuelve a Procesado', async () => {
+        const warehouse = await createWarehouseFixture();
+        const order = await createOrderFixture({ status: 'Distribuido' });
+        const item = await createOrderItemFixture(order.id, { quantity: 6, status: 'parcial' });
+        const staff = await createStaffFixture();
+        const s = suffix();
+
+        const response = await auth(
+            request(app).post(`/api/transactions/productEntryInWarehouse/${warehouse.id}`)
+                .send({ id: item.id, product: `Producto-${s}`, sku: `NEW-${s}`, quantity: 4, user: Utils.encode(staff.id) })
+        );
+
+        expect(response.status).toBe(200);
+        expect((await Order.findByPk(order.id)).status).toBe('Procesado');
     });
 
     it('devuelve 403 sin JWT', async () => {
