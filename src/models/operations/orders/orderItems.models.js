@@ -29,6 +29,12 @@ const orderItems = db.define('order_items', {
     allowNull: true,
     field: 'original_quantity'
   },
+  undeliveredQuantity: {
+    type: DataTypes.INTEGER,
+    allowNull: false,
+    defaultValue: 0,
+    field: 'undelivered_quantity'
+  },
   status: {
     type: DataTypes.STRING,
     allowNull: false,
