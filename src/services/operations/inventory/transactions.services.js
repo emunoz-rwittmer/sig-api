@@ -46,7 +46,10 @@ class TransactionService {
             if (!orderItem) {
                 throw new AppError('Elemento de orden no encontrado', 400);
             }
-            if (orderItem.status === 'ingresado') {
+            // Lo marcado como no entregado se puede ingresar después (se compró por otro lado).
+            const undelivered = Number(orderItem.undeliveredQuantity) || 0;
+            const pending = itemShortfall(orderItem) + undelivered;
+            if (orderItem.status === 'ingresado' && !undelivered) {
                 throw new AppError('El ítem ya está ingresado completo', 400);
             }
             const isFirstEntry = orderItem.status === 'en espera';
@@ -55,8 +58,8 @@ class TransactionService {
                 throw new AppError('El ítem cambió desde que se cargó la pantalla; actualiza el pedido', 400);
             }
             // El sobrante solo se acepta en la primera entrega; después solo el faltante.
-            if (!isFirstEntry && quantity > itemShortfall(orderItem)) {
-                throw new AppError(`Solo faltan ${itemShortfall(orderItem)} unidades de este ítem`, 400);
+            if (!isFirstEntry && quantity > pending) {
+                throw new AppError(`Solo faltan ${pending} unidades de este ítem`, 400);
             }
             const previousEntries = isFirstEntry ? 0 : await Transaction.count({
                 where: { referenceId: { [Op.regexp]: `^ORDER_ITEM_${orderItem.id}(_[0-9]+)?$` } },
@@ -139,8 +142,14 @@ class TransactionService {
             );
 
             const received = isFirstEntry ? quantity : Number(orderItem.quantity) + quantity;
+            // Primero se cubre el faltante; lo que pasa de ahí descuenta lo no entregado.
+            const undeliveredLeft = isFirstEntry ? undelivered : undelivered - Math.max(quantity - itemShortfall(orderItem), 0);
             await orderItem.update(
-                { quantity: received, status: itemStatus({ ...orderItem.get(), quantity: received }) },
+                {
+                    quantity: received,
+                    undeliveredQuantity: undeliveredLeft,
+                    status: itemStatus({ ...orderItem.get(), quantity: received, undeliveredQuantity: undeliveredLeft })
+                },
                 { transaction: t }
             );
 

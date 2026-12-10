@@ -322,6 +322,31 @@ describe('POST /api/transactions/productEntryInWarehouse/:warehouse_id', () => {
         expect(refs).toEqual([`ORDER_ITEM_${item.id}`, `ORDER_ITEM_${item.id}_2`]);
     });
 
+    it('ingresa lo marcado como no entregado (comprado aparte) y lo descuenta del no entregado', async () => {
+        const warehouse = await createWarehouseFixture();
+        const order = await createOrderFixture();
+        const item = await createOrderItemFixture(order.id, { quantity: 6, undeliveredQuantity: 4, status: 'ingresado' });
+        const staff = await createStaffFixture();
+        const s = suffix();
+        const send = (quantity, receivedBefore) => auth(
+            request(app).post(`/api/transactions/productEntryInWarehouse/${warehouse.id}`)
+                .send({ id: item.id, product: `Producto-${s}`, sku: `NEW-${s}`, quantity, receivedBefore, user: Utils.encode(staff.id) })
+        );
+
+        expect((await send(5, 6)).status).toBe(400); // más de lo no entregado
+        expect((await send(3, 6)).status).toBe(200);
+        let refreshed = await orderItems.findByPk(item.id);
+        expect(refreshed.quantity).toBe(9);
+        expect(refreshed.undeliveredQuantity).toBe(1);
+        expect(refreshed.status).toBe('ingresado');
+
+        expect((await send(1, 9)).status).toBe(200);
+        refreshed = await orderItems.findByPk(item.id);
+        expect(refreshed.quantity).toBe(10);
+        expect(refreshed.undeliveredQuantity).toBe(0);
+        expect((await send(1, 10)).status).toBe(400); // ya está completo
+    });
+
     it('devuelve 400 si el ingreso posterior supera el faltante, sin tocar el stock', async () => {
         const warehouse = await createWarehouseFixture();
         const order = await createOrderFixture();
