@@ -9,6 +9,8 @@ const {
     resolveSurveyStatus,
     scoreAnswer,
     computeReport,
+    groupAreas,
+    MIN_AREA_RESPONSES,
 } = require('../../../src/utils/hrSurveyScoring');
 
 const opts = (n) => Array.from({ length: n }, (_, i) => ({ id: i + 1, text: `Op ${i + 1}`, score: i }));
@@ -209,5 +211,49 @@ describe('hrSurveyScoring', () => {
             const few = computeReport({ questions: withText, dimensions: [], members: [], responses: [answer('bien')] });
             expect(few.questions.find((q) => q.questionId === 3).comments).toEqual([]);
         });
+    });
+
+    describe('groupAreas', () => {
+        const areas = [{ id: 1, name: 'Hotelería' }, { id: 2, name: 'Cubierta' }, { id: 3, name: 'Mantenimiento' }, { id: 4, name: 'Cocina' }];
+        const countOf = (counts) => (id) => counts[id] ?? 0;
+
+        it('keeps areas with at least 5 responses on their own', () => {
+            expect(MIN_AREA_RESPONSES).toBe(5);
+            const { visible, others } = groupAreas(areas.slice(0, 2), countOf({ 1: 8, 2: 5 }));
+            expect(visible.map(({ name }) => name)).toEqual(['Cubierta', 'Hotelería']);
+            expect(others).toBeNull();
+        });
+
+        it('merges small areas into "Otras áreas"', () => {
+            const { visible, others } = groupAreas(areas, countOf({ 1: 8, 2: 6, 3: 3, 4: 2 }));
+            expect(visible.map(({ name }) => name)).toEqual(['Cubierta', 'Hotelería']);
+            expect(others).toEqual({ id: 'others', name: 'Otras áreas', areaIds: [4, 3], names: ['Cocina', 'Mantenimiento'] });
+        });
+
+        it('adds the smallest visible area when "Otras áreas" would have 1 to 4 responses', () => {
+            const { visible, others } = groupAreas(areas.slice(0, 3), countOf({ 1: 8, 2: 6, 3: 2 }));
+            expect(visible.map(({ name }) => name)).toEqual(['Hotelería']);
+            expect(others.names).toEqual(['Cubierta', 'Mantenimiento']);
+        });
+
+        it('leaves an area without responses in "Otras áreas" without pulling visible ones', () => {
+            const { visible, others } = groupAreas(areas.slice(0, 3), countOf({ 1: 8, 2: 6 }));
+            expect(visible).toHaveLength(2);
+            expect(others.names).toEqual(['Mantenimiento']);
+        });
+    });
+
+    it('masks overall and dimensions below a custom minimum', () => {
+        const q = scale();
+        const responses = [4, 4, 4].map((score) => ({ area: 'a', answers: [{ questionId: 2, score }] }));
+        const report = computeReport({
+            questions: [q],
+            members: [],
+            responses,
+            dimensions: [{ key: 'area', groups: [{ id: 'a', name: 'A' }], keysOf: (entry) => [entry.area], minResponses: 5 }],
+        });
+        expect(report.overall.masked).toBe(false);
+        expect(report.dimensions.area.groups[0].masked).toBe(true);
+        expect(computeReport({ questions: [q], members: [], responses, dimensions: [], minResponses: 5 }).overall.masked).toBe(true);
     });
 });

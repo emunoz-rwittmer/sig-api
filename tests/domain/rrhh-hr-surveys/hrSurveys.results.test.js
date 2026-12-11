@@ -4,11 +4,13 @@ const { createAuthenticatedUser, TEST_USER } = require('../../helpers/auth');
 const { createAssignablePosition, createCompanyWithYacht } = require('../../helpers/staffFixtures');
 const Staff = require('../../../src/models/catalogs/staff.models');
 const StaffCompany = require('../../../src/models/catalogs/staffCompany.models');
+const Yacht = require('../../../src/models/catalogs/yacht.models');
 const Roles = require('../../../src/models/catalogs/roles.models');
 const Users = require('../../../src/models/catalogs/user.models');
 const HrSurveyResponse = require('../../../src/models/rrhh/hrSurveyResponse.models');
 const HrSurveyAnswer = require('../../../src/models/rrhh/hrSurveyAnswer.models');
 const Utils = require('../../../src/utils/Utils');
+const XLSX = require('xlsx');
 
 let app;
 let adminToken;
@@ -38,6 +40,25 @@ afterAll(async () => {
 });
 
 const bearer = (token) => ({ Authorization: `Bearer ${token}` });
+
+// Descarga el Excel de resultados y devuelve { status, sheets: { nombre: [[celdas]] } }.
+async function downloadExcel(surveyHash, query = '') {
+    const response = await request(app)
+        .get(`/api/hr-surveys/${surveyHash}/results/excel${query}`)
+        .set(bearer(rrhhToken))
+        .buffer(true)
+        .parse((res, callback) => {
+            const chunks = [];
+            res.on('data', (chunk) => chunks.push(chunk));
+            res.on('end', () => callback(null, Buffer.concat(chunks)));
+        });
+    if (response.status !== 200) return { status: response.status };
+    const workbook = XLSX.read(response.body, { type: 'buffer' });
+    const sheets = Object.fromEntries(workbook.SheetNames.map((name) => [
+        name, XLSX.utils.sheet_to_json(workbook.Sheets[name], { header: 1, defval: null }),
+    ]));
+    return { status: 200, sheets, text: JSON.stringify(sheets) };
+}
 
 let staffCounter = 0;
 async function createStaffFixture(position) {
@@ -205,6 +226,114 @@ describe('HR surveys results', () => {
         expect(commentsOf(rolfOnly.body)).toEqual(['Ambas', 'Ambas', 'Ambas']);
     });
 
+    describe('fleet areas', () => {
+        // Hotelería repartida en dos yates, Cubierta en uno, Mantenimiento chico y una agencia sin yate.
+        async function areaSetup() {
+            const hotel = await createAssignablePosition('Hotelería');
+            const deck = await createAssignablePosition('Cubierta');
+            const engine = await createAssignablePosition('Mantenimiento');
+            const sales = await createAssignablePosition('Ventas');
+            const { company: yachtA } = await createCompanyWithYacht('Flota A', 'Yate A');
+            const { company: yachtB } = await createCompanyWithYacht('Flota B', 'Yate B');
+            const { company: agency } = await createCompanyWithYacht('Agencia', 'Sin uso');
+            await Yacht.destroy({ where: { companyId: agency.id } });
+
+            const make = async (position, company, n) => {
+                const staffs = await Promise.all(Array.from({ length: n }, () => createStaffFixture(position)));
+                await StaffCompany.bulkCreate(staffs.map((staff) => ({ staffId: staff.id, companyId: company.id })));
+                return staffs;
+            };
+            const groups = [
+                [await make(hotel, yachtA, 3), 'Bueno', 5, 'Hotel'],
+                [await make(hotel, yachtB, 3), 'Bueno', 5, 'Hotel'],
+                [await make(deck, yachtA, 5), 'Malo', 1, 'Cubierta'],
+                [await make(engine, yachtB, 2), 'Malo', 1, 'Máquinas'],
+                [await make(sales, agency, 5), 'Bueno', 4, 'Agencia'],
+            ];
+            const created = await request(app).post('/api/hr-surveys').set(bearer(adminToken)).send({
+                name: 'Por área', startsAt: '2020-01-01', endsAt: '2099-12-31', active: true,
+                positionIds: [hotel, deck, engine, sales].map(({ id }) => Utils.encode(id)),
+                questions: surveyQuestions(),
+            });
+            expect(created.status).toBe(201);
+            for (const [staffs, choice, scale, comment] of groups) {
+                for (const staff of staffs) await submitAs(staff, created.body.surveyId, { choice, scale, comment });
+            }
+            return { surveyHash: created.body.surveyId, hotel, deck, engine, sales, agency };
+        }
+
+        const results = (surveyHash, query = '') => request(app)
+            .get(`/api/hr-surveys/${surveyHash}/results${query}`)
+            .set(bearer(rrhhToken));
+
+        it('groups only the fleet by area, joining every yacht, and leaves companies without a yacht out', async () => {
+            const { surveyHash, hotel, engine, sales } = await areaSetup();
+            const all = await results(surveyHash);
+            expect(all.status).toBe(200);
+
+            const { areas, byArea, overall } = all.body.report;
+            expect(overall.responses).toBe(18);
+            // Mantenimiento (2) no se ve sola y arrastra a Cubierta (5), la menor visible.
+            expect(areas).toEqual([
+                { id: Utils.encode(hotel.departamentId), name: 'Hotelería' },
+                { id: 'others', name: 'Otras áreas', includes: ['Cubierta', 'Mantenimiento'] },
+            ]);
+            expect(byArea.groups.map(({ name, responses }) => [name, responses])).toEqual([['Hotelería', 6], ['Otras áreas', 7]]);
+            expect(JSON.stringify(all.body)).not.toContain('Ventas');
+
+            const hotelOnly = await results(surveyHash, `?areaId=${Utils.encode(hotel.departamentId)}`);
+            expect(hotelOnly.status).toBe(200);
+            expect(hotelOnly.body.report.overall.responses).toBe(6);
+            expect(hotelOnly.body.report.byCompany.groups).toEqual([]);
+            expect(hotelOnly.body.report.byArea.groups).toEqual([]);
+            expect(hotelOnly.body.report.questions.find((question) => question.comments).comments).toEqual(Array(6).fill('Hotel'));
+
+            const othersOnly = await results(surveyHash, '?areaId=others');
+            expect(othersOnly.body.report.overall.responses).toBe(7);
+
+            expect((await results(surveyHash, `?areaId=${Utils.encode(engine.departamentId)}`)).status).toBe(400);
+            expect((await results(surveyHash, `?areaId=${Utils.encode(sales.departamentId)}`)).status).toBe(400);
+        });
+
+        it('exports the same cuts to the styled Excel', async () => {
+            const { surveyHash, hotel, agency } = await areaSetup();
+
+            const all = await downloadExcel(surveyHash);
+            expect(all.status).toBe(200);
+            expect(Object.keys(all.sheets)).toEqual(['Resumen', 'Por pregunta', 'Comentarios']);
+            const resumen = all.sheets.Resumen;
+            expect(resumen[1][1]).toBe('Por área · Todas las empresas');
+            const rowOf = (rows, first) => rows.find((row) => row[0] === first);
+            expect(rowOf(resumen, 'COMPARACIÓN ENTRE EMPRESAS')).toBeTruthy();
+            expect(rowOf(resumen, 'COMPARACIÓN ENTRE ÁREAS DE LA FLOTA')).toBeTruthy();
+            expect(rowOf(resumen, 'Hotelería').slice(0, 5)).toEqual(['Hotelería', 6, 6, 100, 5]);
+            expect(rowOf(resumen, 'Otras áreas').slice(0, 3)).toEqual(['Otras áreas', 7, 7]);
+            expect(resumen.some((row) => String(row[0]).includes('"Otras áreas" junta Cubierta, Mantenimiento'))).toBe(true);
+            expect(all.text).not.toContain('Ventas');
+            const header = all.sheets['Por pregunta'][5];
+            expect(header).toEqual(expect.arrayContaining(['Pregunta', 'Promedio', 'Agencia', 'Área: Hotelería', 'Área: Otras áreas']));
+
+            const hotelOnly = await downloadExcel(surveyHash, `?areaId=${Utils.encode(hotel.departamentId)}`);
+            expect(hotelOnly.sheets.Resumen[1][1]).toBe('Por área · Área Hotelería (flota)');
+            expect(rowOf(hotelOnly.sheets.Resumen, 'COMPARACIÓN ENTRE EMPRESAS')).toBeUndefined();
+            expect(hotelOnly.sheets.Comentarios.slice(6).map((row) => row[1])).toEqual(Array(6).fill('Hotel'));
+            expect(hotelOnly.sheets['Por pregunta'][5]).not.toContain('Agencia');
+
+            expect((await downloadExcel(surveyHash, `?companyId=${Utils.encode(agency.id)}&areaId=${Utils.encode(hotel.departamentId)}`)).status).toBe(400);
+        });
+
+        it('does not combine company and area', async () => {
+            const { surveyHash, hotel, agency } = await areaSetup();
+            const response = await results(surveyHash, `?companyId=${Utils.encode(agency.id)}&areaId=${Utils.encode(hotel.departamentId)}`);
+            expect(response.status).toBe(400);
+
+            const byCompany = await results(surveyHash, `?companyId=${Utils.encode(agency.id)}`);
+            expect(byCompany.status).toBe(200);
+            expect(byCompany.body.report.overall.responses).toBe(5);
+            expect(byCompany.body.report.byArea.groups).toEqual([]);
+        });
+    });
+
     it('hides comments of a company with fewer than 3 responses', async () => {
         const position = await createAssignablePosition('Pocas');
         const { company } = await createCompanyWithYacht('Pocas Test', 'Yate Pocas Test');
@@ -223,6 +352,11 @@ describe('HR surveys results', () => {
         expect(response.body.report.overall.masked).toBe(true);
         expect(response.body.report.questions.find((question) => question.comments).comments).toEqual([]);
         expect(JSON.stringify(response.body)).not.toContain('Me reconocerían');
+
+        const excel = await downloadExcel(created.body.surveyId, `?companyId=${Utils.encode(company.id)}`);
+        expect(excel.status).toBe(200);
+        expect(excel.text).not.toContain('Me reconocerían');
+        expect(excel.text).toContain('Los comentarios no se muestran: pocas respuestas');
     });
 
     it('lets admin see the results too', async () => {

@@ -6,6 +6,7 @@ const Departaments = require('../../models/catalogs/departament.models');
 const StaffCompany = require('../../models/catalogs/staffCompany.models');
 const Company = require('../../models/catalogs/company.models');
 const Positions = require('../../models/catalogs/positions.models');
+const Yacht = require('../../models/catalogs/yacht.models');
 const HrSurvey = require('../../models/rrhh/hrSurvey.models');
 const HrSurveyPosition = require('../../models/rrhh/hrSurveyPosition.models');
 const HrSurveyQuestion = require('../../models/rrhh/hrSurveyQuestion.models');
@@ -13,7 +14,10 @@ const HrSurveyOption = require('../../models/rrhh/hrSurveyOption.models');
 const HrSurveyParticipation = require('../../models/rrhh/hrSurveyParticipation.models');
 const HrSurveyResponse = require('../../models/rrhh/hrSurveyResponse.models');
 const HrSurveyAnswer = require('../../models/rrhh/hrSurveyAnswer.models');
-const { validateSurveyForPublish, resolveSurveyStatus, computeReport, isValidDay } = require('../../utils/hrSurveyScoring');
+const {
+    validateSurveyForPublish, resolveSurveyStatus, computeReport, isValidDay,
+    groupAreas, MIN_AREA_RESPONSES, OTHER_AREAS,
+} = require('../../utils/hrSurveyScoring');
 const AppError = require('../../errors/AppError');
 const { byDisplayOrder } = require('../../utils/displayOrder');
 
@@ -157,11 +161,11 @@ async function loadMembers(surveyId, positionIds) {
     const [participations, pending] = await Promise.all([
         HrSurveyParticipation.findAll({
             where: { surveyId },
-            attributes: ['companyIds'],
+            attributes: ['companyIds', 'departamentId'],
             raw: true,
         }),
         positionIds.length ? Staff.findAll({
-            attributes: ['id'],
+            attributes: ['id', 'departamentId'],
             where: {
                 active: true,
                 positionId: positionIds,
@@ -175,15 +179,50 @@ async function loadMembers(surveyId, positionIds) {
         ...participations.map((row) => ({ ...row, responded: true })),
         ...pending.map((staff) => ({
             companyIds: staff.companies.map(({ companyId }) => companyId),
+            departamentId: staff.departamentId,
             responded: false,
         })),
     ];
 }
 
-// Reporte de la encuesta con una sola vista: por empresa. `companyId` filtra toda la población
-// (y los comentarios) a esa empresa. No hay cortes por departamento, cargo, yate ni tipo de personal:
-// con grupos tan chicos se adivina quién respondió.
-async function buildReport({ survey, responses, companyId }) {
+// Flota = empresas que tienen un yate. Las demás (oficinas, agencia) no entran al corte por área.
+async function loadFleetCompanyIds() {
+    const rows = await Yacht.findAll({ attributes: ['companyId'], raw: true });
+    return new Set(rows.map(({ companyId }) => companyId));
+}
+
+/**
+ * Áreas de la flota: el departamento de quienes están en alguna empresa con yate, juntando todos los
+ * yates (nunca por yate). Las áreas chicas se juntan en "Otras áreas" (ver groupAreas).
+ */
+async function buildAreas(fleetMembers, fleetResponses) {
+    const counts = new Map();
+    fleetResponses.forEach(({ departamentId }) => counts.set(departamentId, (counts.get(departamentId) ?? 0) + 1));
+    const ids = [...new Set([...fleetMembers, ...fleetResponses].map(({ departamentId }) => departamentId).filter(Boolean))];
+    const departaments = ids.length
+        ? await Departaments.findAll({ where: { id: ids }, attributes: ['id', 'name'], raw: true })
+        : [];
+    const { visible, others } = groupAreas(departaments, (id) => counts.get(id) ?? 0);
+    const areaOf = (entry) => (others?.areaIds.includes(entry.departamentId) ? OTHER_AREAS : entry.departamentId);
+    const groups = [...visible, ...(others ? [{ id: others.id, name: others.name }] : [])];
+    const areas = [
+        ...visible.map(({ id, name }) => ({ id, name })),
+        ...(others ? [{ id: others.id, name: others.name, includes: others.names }] : []),
+    ];
+    return { groups, areas, areaOf, mergedIds: others?.areaIds ?? [] };
+}
+
+/**
+ * Reporte de la encuesta. Dos cortes que nunca se cruzan:
+ * - Empresa: todas las empresas. `companyId` filtra toda la población (y los comentarios) a esa empresa.
+ * - Área: solo la flota (empresas con yate), por departamento y juntando todos los yates. `areaId`
+ *   filtra a esa área de la flota. Las empresas sin yate no entran a este corte.
+ * Empresa y área no se combinan, y no hay cortes por cargo, yate ni tipo de personal: con grupos
+ * tan chicos se adivina quién respondió.
+ */
+async function buildReport({ survey, responses, companyId, areaId }) {
+    if (companyId && areaId) throw new AppError('Empresa y área no se combinan: elige solo una', 400);
+
     let members = await loadMembers(survey.id, survey.positions.map((entry) => entry.positionId));
 
     const companyIds = [...new Set([...members, ...responses].flatMap((entry) => entry.companyIds ?? []))];
@@ -192,6 +231,29 @@ async function buildReport({ survey, responses, companyId }) {
             .map(({ id, name }) => ({ id, name }))
             .sort((a, b) => a.name.localeCompare(b.name))
         : [];
+
+    const fleetIds = await loadFleetCompanyIds();
+    const inFleet = (entry) => (entry.companyIds ?? []).some((id) => fleetIds.has(id));
+    const fleetMembers = members.filter(inFleet);
+    const fleetResponses = responses.filter(inFleet);
+    const { groups: areaGroups, areas, areaOf, mergedIds } = await buildAreas(fleetMembers, fleetResponses);
+    const questions = sortByOrder(survey.questions);
+
+    if (areaId) {
+        if (mergedIds.includes(areaId)) {
+            throw new AppError('Esa área tiene pocas respuestas para verse sola: está dentro de "Otras áreas"', 400);
+        }
+        if (!areaGroups.some(({ id }) => id === areaId)) throw new AppError('Área no disponible en esta encuesta', 400);
+        const inArea = (entry) => areaOf(entry) === areaId;
+        const report = computeReport({
+            questions,
+            members: fleetMembers.filter(inArea),
+            responses: fleetResponses.filter(inArea),
+            dimensions: [],
+            minResponses: MIN_AREA_RESPONSES,
+        });
+        return { ...report, companies, areas };
+    }
 
     let scoped = responses;
     if (companyId) {
@@ -203,12 +265,21 @@ async function buildReport({ survey, responses, companyId }) {
     const visibleCompanies = companyId ? companies.filter(({ id }) => id === companyId) : companies;
 
     const report = computeReport({
-        questions: sortByOrder(survey.questions),
+        questions,
         members,
         responses: scoped,
         dimensions: [{ key: 'company', groups: visibleCompanies, keysOf: scopedCompanyIds }],
     });
-    return { ...report, companies };
+    if (companyId) return { ...report, companies, areas };
+
+    // La comparación por área se calcula solo sobre la flota, sin quienes no están en una empresa con yate.
+    const { area } = computeReport({
+        questions,
+        members: fleetMembers,
+        responses: fleetResponses,
+        dimensions: [{ key: 'area', groups: areaGroups, keysOf: (entry) => [areaOf(entry)], minResponses: MIN_AREA_RESPONSES }],
+    }).dimensions;
+    return { ...report, dimensions: { ...report.dimensions, area }, companies, areas };
 }
 
 const withStatus = (survey) => resolveSurveyStatus({
@@ -265,7 +336,7 @@ class HrSurveyService {
      * Tabulación agregada. Los ids salen crudos (el controlador los codifica) y nunca
      * se devuelven ids de respuestas ni de personas.
      */
-    static async getResults(id, { companyId } = {}) {
+    static async getResults(id, { companyId, areaId } = {}) {
         const survey = await HrSurvey.findByPk(id, {
             include: FULL_INCLUDE,
             order: [
@@ -277,15 +348,16 @@ class HrSurveyService {
 
         const responseRows = await HrSurveyResponse.findAll({
             where: { surveyId: id },
-            attributes: ['id', 'companyIds'],
+            attributes: ['id', 'companyIds', 'departamentId'],
             include: [{ model: HrSurveyAnswer, as: 'answers', attributes: ['questionId', 'score', 'text'] }],
         });
         const responses = responseRows.map((response) => ({
             companyIds: response.companyIds,
+            departamentId: response.departamentId,
             answers: response.answers.map(({ questionId, score, text }) => ({ questionId, score, text })),
         }));
 
-        const report = await buildReport({ survey, responses, companyId });
+        const report = await buildReport({ survey, responses, companyId, areaId });
 
         return { survey: { ...survey.toJSON(), status: withStatus(survey) }, report };
     }

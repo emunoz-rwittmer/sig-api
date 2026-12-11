@@ -1,0 +1,148 @@
+// Excel de resultados de una encuesta de RRHH, con el molde común de reportes (utils/excelReport).
+// Sale del mismo reporte que la pantalla: respeta el filtro elegido (empresa o área de la flota,
+// nunca los dos), los grupos con pocas respuestas no se muestran y nada identifica a quien respondió.
+const {
+    createReport, newSheet, writeTable, writeKpis, writeSection, sendWorkbook, formatPeriod, stamp, fileStamp, FIRST_ROW,
+} = require('../../utils/excelReport');
+const { MIN_GROUP_RESPONSES, MIN_AREA_RESPONSES } = require('../../utils/hrSurveyScoring');
+
+const SCORED_TYPES = ['scale', 'opcion multiple', 'lista'];
+const TYPE_LABELS = { scale: 'Escala', 'opcion multiple': 'Opción múltiple', lista: 'Lista', texto: 'Texto', 'texto largo': 'Texto largo' };
+const FOOTER = 'Resultados de encuesta';
+
+// Mismos cortes de color que la pantalla: ≥ 4 excelente, ≥ 3 aceptable, ≥ 2.5 en riesgo, menos es crítico.
+const scoreTone = (value) => {
+    if (typeof value !== 'number') return null;
+    if (value >= 4) return 'ok';
+    if (value >= 3) return 'info';
+    if (value >= 2.5) return 'warn';
+    return 'bad';
+};
+const SCORE = { kind: 'score', tone: scoreTone };
+const widthsOf = (cols) => cols.map((col) => col.width);
+const percentOf = (part, total) => (total ? Math.round((part / total) * 100) : null);
+const visibleGroups = (dimension) => (dimension?.groups ?? []).filter((group) => !group.masked && group.average != null);
+
+// dist = respuestas por puntaje 1..5: desfavorable (1-2), neutral (3) y favorable (4-5) en %.
+function splitDist(dist = [0, 0, 0, 0, 0]) {
+    const total = dist.reduce((sum, value) => sum + value, 0);
+    return [percentOf(dist[0] + dist[1], total), percentOf(dist[2], total), percentOf(dist[3] + dist[4], total)];
+}
+
+function scopeOf(report, { companyId, areaId }) {
+    if (areaId) return `Área ${report.areas.find(({ id }) => id === areaId)?.name ?? ''} (flota)`.trim();
+    if (companyId) return report.companies.find(({ id }) => id === companyId)?.name ?? 'Empresa';
+    return 'Todas las empresas';
+}
+
+function groupTable(ws, st, row, dimension, label, min) {
+    const cols = [
+        { title: label, width: 34 }, { title: 'Invitados', width: 12, kind: 'int' }, { title: 'Respondieron', width: 13, kind: 'int' },
+        { title: 'Participación', width: 13, kind: 'pct' }, { title: 'Promedio', width: 12, ...SCORE },
+    ];
+    const groups = visibleGroups(dimension);
+    const hidden = (dimension?.groups ?? []).length - groups.length;
+    let next = writeTable(ws, st, row, cols, groups.map((group) => [
+        group.name, group.invited, group.responded, percentOf(group.responded, group.invited), group.average,
+    ]), { emptyText: 'Ningún grupo tiene respuestas suficientes', freeze: false, filter: false });
+    if (hidden > 0) {
+        ws.cell(next - 1, 1, next - 1, cols.length, true)
+            .string(`${hidden} ${hidden === 1 ? 'grupo no se muestra' : 'grupos no se muestran'} por tener menos de ${min} respuestas.`)
+            .style(st.footnote);
+        next += 1;
+    }
+    return next;
+}
+
+/**
+ * `result` = HrSurveyService.getResults (ids crudos). `filter` = { companyId, areaId } ya decodificados.
+ */
+async function sendHrSurveyResultsExcel(res, { survey, report }, filter) {
+    const unfiltered = !filter.companyId && !filter.areaId;
+    const min = filter.areaId ? MIN_AREA_RESPONSES : MIN_GROUP_RESPONSES;
+    const scope = scopeOf(report, filter);
+    const others = (report.areas ?? []).find((area) => area.includes?.length);
+    const head = {
+        subtitle: `${survey.name} · ${scope}`,
+        meta: `Generado el ${stamp()} · Período ${formatPeriod(survey.startsAt, survey.endsAt)} · Anónima · Escala de 1 a 5 · Con menos de ${min} respuestas no se muestran puntajes ni comentarios`,
+        footer: FOOTER,
+    };
+    const { overall } = report;
+    const { wb, st } = createReport();
+
+    // --- Resumen: indicadores, categorías y comparaciones (solo sin filtros)
+    const summaryCols = [{ width: 34 }, { width: 12 }, { width: 13 }, { width: 13 }, { width: 12 }];
+    const resumen = newSheet(wb, st, { name: 'Resumen', title: 'Resultados de encuesta', ...head, widths: widthsOf(summaryCols) });
+    const [, , favorable] = splitDist(overall.dist);
+    let row = writeKpis(resumen, st, FIRST_ROW, [
+        { label: 'Respuestas', value: overall.responses, kind: 'int' },
+        { label: 'Participación', value: percentOf(overall.responded, overall.invited) ?? 0, kind: 'pct' },
+        { label: 'Índice general', value: overall.average ?? '—', kind: 'score' },
+    ]);
+    resumen.cell(row - 1, 1, row - 1, 5, true)
+        .string(`${overall.responded} de ${overall.invited} invitados respondieron${favorable != null && !overall.masked ? ` · ${favorable}% respondió 4 o 5` : ''}.`)
+        .style(st.footnote);
+    if (overall.masked) {
+        resumen.cell(row, 1, row, 5, true)
+            .string(`Con menos de ${min} respuestas no se muestran puntajes ni comentarios, para proteger el anonimato.`)
+            .style(st.note);
+        row += 2;
+    }
+
+    row = writeSection(resumen, st, row, 'Por categoría', 5);
+    row = writeTable(resumen, st, row, [
+        { title: 'Categoría', width: 34 }, { title: 'Preguntas', width: 12, kind: 'int' }, { title: 'Promedio', width: 12, ...SCORE },
+    ], report.categories.map((category) => [category.name, category.questions, category.average]), {
+        emptyText: 'Las preguntas no tienen categoría', freeze: false, filter: false,
+    });
+
+    if (unfiltered) {
+        row = writeSection(resumen, st, row, 'Comparación entre empresas', 5);
+        row = groupTable(resumen, st, row, report.dimensions.company, 'Empresa', MIN_GROUP_RESPONSES);
+        if (report.dimensions.area) {
+            row = writeSection(resumen, st, row, 'Comparación entre áreas de la flota', 5);
+            row = groupTable(resumen, st, row, report.dimensions.area, 'Área (flota)', MIN_AREA_RESPONSES);
+        }
+    }
+    if (report.areas?.length) {
+        const notes = [
+            'Empresa y área no se combinan, para proteger el anonimato.',
+            'El área cuenta solo al personal de los barcos (empresas con yate), juntando todos los yates.',
+            ...(others ? [`"${others.name}" junta ${others.includes.join(', ')}: tienen pocas respuestas para verse solas.`] : []),
+        ];
+        notes.forEach((text, index) => resumen.cell(row + index, 1, row + index, 5, true).string(text).style(st.footnote));
+    }
+
+    // --- Por pregunta: promedio, reparto y, sin filtros, el promedio de cada empresa y área visible
+    const scored = report.questions.filter((question) => SCORED_TYPES.includes(question.type));
+    const columns = unfiltered ? [
+        ...visibleGroups(report.dimensions.company).map((group) => ({ group, byQuestion: report.dimensions.company.byQuestion, title: group.name })),
+        ...visibleGroups(report.dimensions.area).map((group) => ({ group, byQuestion: report.dimensions.area.byQuestion, title: `Área: ${group.name}` })),
+    ] : [];
+    const questionCols = [
+        { title: 'Pregunta', width: 55 }, { title: 'Categoría', width: 20 }, { title: 'Tipo', width: 15, kind: 'center' },
+        { title: 'Respuestas', width: 11, kind: 'int' }, { title: 'Promedio', width: 11, ...SCORE },
+        { title: '% Desfavorable (1-2)', width: 13, kind: 'pct' }, { title: '% Neutral (3)', width: 11, kind: 'pct' }, { title: '% Favorable (4-5)', width: 12, kind: 'pct' },
+        ...columns.map(({ title }) => ({ title, width: 14, ...SCORE })),
+    ];
+    const preguntas = newSheet(wb, st, { name: 'Por pregunta', title: 'Resultados por pregunta', ...head, widths: widthsOf(questionCols) });
+    writeTable(preguntas, st, FIRST_ROW, questionCols, scored.map((question) => [
+        question.statement, question.category ?? '—', TYPE_LABELS[question.type] ?? question.type, question.count, question.average,
+        ...splitDist(question.dist),
+        ...columns.map(({ group, byQuestion }) => byQuestion?.[question.questionId]?.[group.id] ?? null),
+    ]), { emptyText: overall.masked ? 'Sin datos: pocas respuestas' : 'La encuesta no tiene preguntas con puntaje' });
+
+    // --- Comentarios: solo el texto, sin ningún dato de quien lo escribió
+    const commentCols = [{ title: 'Pregunta', width: 45 }, { title: 'Comentario', width: 90 }];
+    const comentarios = newSheet(wb, st, { name: 'Comentarios', title: 'Comentarios', ...head, widths: widthsOf(commentCols) });
+    const textQuestions = report.questions.filter((question) => Array.isArray(question.comments));
+    writeTable(comentarios, st, FIRST_ROW, commentCols, textQuestions.flatMap((question) => question.comments
+        .map((comment) => [question.statement, comment])), {
+        emptyText: overall.masked ? 'Los comentarios no se muestran: pocas respuestas' : 'Sin comentarios',
+    });
+
+    const name = `${survey.name}_${scope}`.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^\w]+/g, '_');
+    await sendWorkbook(res, wb, `resultados_${name}_${fileStamp()}.xlsx`);
+}
+
+module.exports = { sendHrSurveyResultsExcel };
