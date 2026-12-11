@@ -5,10 +5,14 @@ const { uploadHrSurveyQuestionsMatrix } = require('../../utils/uploadConfigurati
 
 const router = Router();
 const { guard, requireAccess } = require('../../middlewares/access.middleware');
+const { GERENCIA } = require('../../utils/accessCatalog');
+
 const requireRRHH = guard(['rrhh.surveys'], { reads: true, legacyRoles: ['admin', 'rrhh', 'psicologos'] });
+// Gerencia solo lee: el listado y los resultados (sin crear, editar ni reiniciar).
+const requireList = requireAccess([['rrhh.surveys', 'view']], ['admin', 'rrhh', 'psicologos', ...GERENCIA]);
 // Ver resultados y reiniciar respuestas es un permiso aparte: no lo tenía todo el que gestiona encuestas.
 // Psicología ve los resultados pero no reinicia respuestas (borra datos).
-const requireResults = requireAccess([['rrhh.surveys', 'results']], ['admin', 'rrhh', 'psicologos']);
+const requireResults = requireAccess([['rrhh.surveys', 'results']], ['admin', 'rrhh', 'psicologos', ...GERENCIA]);
 const requireReset = requireAccess([['rrhh.surveys', 'results']], ['admin', 'rrhh']);
 
 // Las rutas fijas (/questions/*, y luego /me y /:survey_id/results) van antes de /:survey_id.
@@ -174,14 +178,14 @@ router.post('/me/:survey_id/responses', HrSurveyResponseController.submit);
  *       400:
  *         description: Datos inválidos (al publicar se exigen fechas, cargos y preguntas válidas)
  */
-router.get('/', requireRRHH, HrSurveyController.getAll);
+router.get('/', requireList, HrSurveyController.getAll);
 router.post('/', requireRRHH, HrSurveyController.create);
 
 /**
  * @openapi
  * /hr-surveys/{survey_id}/results:
  *   get:
- *     summary: Resultados agregados y anónimos de una encuesta (roles admin y rrhh)
+ *     summary: Resultados agregados y anónimos de una encuesta (admin, rrhh, psicólogos y gerencia en solo lectura)
  *     tags: [HrSurveys]
  *     security:
  *       - bearerAuth: []
@@ -205,11 +209,11 @@ router.post('/', requireRRHH, HrSurveyController.create);
  *         description: Filtra a un área (departamento) de la flota, juntando todos los yates; `others` = "Otras áreas". No se combina con companyId.
  *     responses:
  *       200:
- *         description: "{ survey, report: { overall, categories, companies, areas: [{ id, name, includes? }], questions: [{ questionId, statement, type, category, average, count, dist, comments? }], byCompany: { groups, byQuestion }, byArea: { groups, byQuestion } } }. Con companyId todo queda filtrado a esa empresa, comentarios incluidos; con menos de 3 respuestas no hay promedios ni comentarios. El corte por área solo cuenta la flota (empresas con yate), y un área con menos de 5 respuestas pasa a \"Otras áreas\"; byArea solo viene sin filtros."
+ *         description: "{ survey, report: { overall, categories, companies, areas: [{ id, name, includes? }], questions: [{ questionId, statement, type, category, average, count, dist, comments?: [{ text, group, reserved }], reservedComments?: [{ group, count }] }], byCompany: { groups, byQuestion }, byArea: { groups, byQuestion } } }. Cada comentario va con su grupo (área de la flota, \"Otras áreas\" o \"Fuera de la flota\"); por pregunta, los grupos con 4 comentarios o menos solo los ven gerencia y admin (el resto recibe reservedComments). Con companyId todo queda filtrado a esa empresa, comentarios incluidos; con menos de 3 respuestas no hay promedios ni comentarios. El corte por área solo cuenta la flota (empresas con yate), y un área con menos de 5 respuestas pasa a \"Otras áreas\"; byArea solo viene sin filtros."
  *       400:
  *         description: Se pidió empresa y área a la vez, o un área que está dentro de "Otras áreas"
  *       403:
- *         description: Rol no autorizado (solo admin y rrhh)
+ *         description: Rol no autorizado (admin, rrhh, psicólogos y gerencia)
  *       404:
  *         description: Encuesta no encontrada
  */

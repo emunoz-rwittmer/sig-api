@@ -5,6 +5,10 @@ const AppError = require('../../errors/AppError');
 const { parseDisplayOrder } = require('../../utils/displayOrder');
 const { OTHER_AREAS } = require('../../utils/hrSurveyScoring');
 const { sendHrSurveyResultsExcel } = require('./hrSurveyResultsExcel');
+const { GERENCIA } = require('../../utils/accessCatalog');
+
+// Ven los comentarios de grupos con pocos comentarios: gerencia y el administrador del panel.
+const canSeeReservedComments = (req) => GERENCIA.includes(req.userRol) || (req.userRol === 'admin' && req.userKind !== 'staff');
 
 const decodeId = (value, fieldName) => {
     let id;
@@ -128,11 +132,12 @@ const resultsFilterOf = (query) => {
     if (query.areaId) areaId = query.areaId === OTHER_AREAS ? OTHER_AREAS : decodeId(query.areaId, 'areaId');
     return { companyId, areaId };
 };
+const resultsOptionsOf = (req) => ({ ...resultsFilterOf(req.query), canSeeReserved: canSeeReservedComments(req) });
 
 const getResults = async (req, res, next) => {
     try {
         const surveyId = decodeId(req.params.survey_id, 'survey_id');
-        const result = await HrSurveyService.getResults(surveyId, resultsFilterOf(req.query));
+        const result = await HrSurveyService.getResults(surveyId, resultsOptionsOf(req));
         res.status(200).json(toResultsDto(result));
     } catch (error) {
         next(error);
@@ -143,7 +148,7 @@ const getResultsExcel = async (req, res, next) => {
     try {
         const surveyId = decodeId(req.params.survey_id, 'survey_id');
         const filter = resultsFilterOf(req.query);
-        const result = await HrSurveyService.getResults(surveyId, filter);
+        const result = await HrSurveyService.getResults(surveyId, resultsOptionsOf(req));
         await sendHrSurveyResultsExcel(res, result, filter);
     } catch (error) {
         next(error);
