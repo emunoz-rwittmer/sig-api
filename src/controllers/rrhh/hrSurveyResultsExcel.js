@@ -4,7 +4,7 @@
 const {
     createReport, newSheet, writeTable, writeKpis, writeSection, sendWorkbook, formatPeriod, stamp, fileStamp, FIRST_ROW,
 } = require('../../utils/excelReport');
-const { MIN_GROUP_RESPONSES, MIN_AREA_RESPONSES } = require('../../utils/hrSurveyScoring');
+const { MIN_GROUP_RESPONSES, MIN_AREA_RESPONSES, RESERVED_COMMENTS_MAX } = require('../../utils/hrSurveyScoring');
 
 const SCORED_TYPES = ['scale', 'opcion multiple', 'lista'];
 const TYPE_LABELS = { scale: 'Escala', 'opcion multiple': 'Opción múltiple', lista: 'Lista', texto: 'Texto', 'texto largo': 'Texto largo' };
@@ -132,16 +132,29 @@ async function sendHrSurveyResultsExcel(res, { survey, report }, filter) {
         ...columns.map(({ group, byQuestion }) => byQuestion?.[question.questionId]?.[group.id] ?? null),
     ]), { emptyText: overall.masked ? 'Sin datos: pocas respuestas' : 'La encuesta no tiene preguntas con puntaje' });
 
-    // --- Comentarios: solo el texto, sin ningún dato de quien lo escribió
-    const commentCols = [{ title: 'Pregunta', width: 45 }, { title: 'Comentario', width: 90 }];
-    const comentarios = newSheet(wb, st, { name: 'Comentarios', title: 'Comentarios', ...head, widths: widthsOf(commentCols) });
+    // --- Comentarios agrupados por área (o "Fuera de la flota"), sin otro dato de quien los escribió.
+    // Los grupos con pocos comentarios solo los recibe gerencia/admin; al resto se les dice cuántos hay.
+    const commentCols = [
+        { title: 'Pregunta', width: 40 }, { title: 'Grupo', width: 22 }, { title: 'Comentario', width: 80 },
+        { title: 'Visibilidad', width: 16, kind: 'center', tone: (value) => (value === 'Solo Gerencia' ? 'violet' : null) },
+    ];
+    const comentarios = newSheet(wb, st, { name: 'Comentarios', title: 'Comentarios por grupo', ...head, widths: widthsOf(commentCols) });
     const textQuestions = report.questions.filter((question) => Array.isArray(question.comments));
-    writeTable(comentarios, st, FIRST_ROW, commentCols, textQuestions.flatMap((question) => question.comments
-        .map((comment) => [question.statement, comment])), {
+    const byGroup = (a, b) => String(a.group).localeCompare(String(b.group));
+    const next = writeTable(comentarios, st, FIRST_ROW, commentCols, textQuestions.flatMap((question) => [...question.comments]
+        .sort(byGroup)
+        .map((comment) => [question.statement, comment.group, comment.text, comment.reserved ? 'Solo Gerencia' : 'Todos'])), {
         emptyText: overall.masked ? 'Los comentarios no se muestran: pocas respuestas' : 'Sin comentarios',
     });
+    const reservedNotes = textQuestions.flatMap((question) => (question.reservedComments ?? []).map(({ group, count }) => (
+        `${question.statement} · ${group}: ${count} ${count === 1 ? 'comentario reservado' : 'comentarios reservados'} para Gerencia.`
+    )));
+    if (reservedNotes.length) {
+        [`Los grupos con ${RESERVED_COMMENTS_MAX} comentarios o menos en una pregunta solo los ve Gerencia, para proteger el anonimato.`, ...reservedNotes]
+            .forEach((text, index) => comentarios.cell(next + index, 1, next + index, commentCols.length, true).string(text).style(st.footnote));
+    }
 
-    const name = `${survey.name}_${scope}`.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^\w]+/g, '_');
+    const name = `${survey.name}_${scope}`.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\w]+/g, '_');
     await sendWorkbook(res, wb, `resultados_${name}_${fileStamp()}.xlsx`);
 }
 

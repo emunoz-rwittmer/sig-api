@@ -11,6 +11,7 @@ const {
     computeReport,
     groupAreas,
     MIN_AREA_RESPONSES,
+    reserveComments,
 } = require('../../../src/utils/hrSurveyScoring');
 
 const opts = (n) => Array.from({ length: n }, (_, i) => ({ id: i + 1, text: `Op ${i + 1}`, score: i }));
@@ -205,11 +206,31 @@ describe('hrSurveyScoring', () => {
                 responses: [answer('bien'), answer('   '), answer('mal')],
             });
             const comments = report.questions.find((q) => q.questionId === 3);
-            expect(comments).toMatchObject({ statement: 'T', type: 'texto', comments: ['bien', 'mal'] });
+            expect(comments).toMatchObject({ statement: 'T', type: 'texto', comments: [{ text: 'bien', group: null }, { text: 'mal', group: null }] });
             expect(report.questions.find((q) => q.questionId === 2).comments).toBeUndefined();
 
             const few = computeReport({ questions: withText, dimensions: [], members: [], responses: [answer('bien')] });
             expect(few.questions.find((q) => q.questionId === 3).comments).toEqual([]);
+        });
+    });
+
+    describe('reserveComments', () => {
+        const of = (group, count) => Array.from({ length: count }, (_, index) => ({ text: `${group} ${index}`, group }));
+        const comments = [...of('Hotelería', 5), ...of('Fuera de la flota', 2), ...of('Otras áreas', 4)];
+
+        it('a quien no es gerencia le quita los grupos con 4 comentarios o menos y le dice cuántos hay', () => {
+            const result = reserveComments(comments, false);
+            expect(result.comments).toHaveLength(5);
+            expect(result.comments.every(({ group, reserved }) => group === 'Hotelería' && !reserved)).toBe(true);
+            expect(result.reserved).toEqual([{ group: 'Fuera de la flota', count: 2 }, { group: 'Otras áreas', count: 4 }]);
+        });
+
+        it('a gerencia le deja todos, marcando los reservados', () => {
+            const result = reserveComments(comments, true);
+            expect(result.comments).toHaveLength(11);
+            expect(result.comments.filter(({ reserved }) => reserved).map(({ group }) => group))
+                .toEqual(['Fuera de la flota', 'Fuera de la flota', 'Otras áreas', 'Otras áreas', 'Otras áreas', 'Otras áreas']);
+            expect(result.reserved).toEqual([]);
         });
     });
 

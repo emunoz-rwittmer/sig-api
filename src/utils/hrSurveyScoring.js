@@ -162,6 +162,28 @@ const UNCLASSIFIED = 'none';
 const MIN_AREA_RESPONSES = 5;
 const OTHER_AREAS = 'others';
 const OTHER_AREAS_NAME = 'Otras áreas';
+// En cada pregunta, un grupo de comentarios con esta cantidad o menos solo lo ven gerencia y admin.
+const RESERVED_COMMENTS_MAX = 4;
+
+/**
+ * Comentarios de una pregunta ({ text, group }). Los de un grupo con RESERVED_COMMENTS_MAX
+ * comentarios o menos van marcados `reserved`: quien puede verlos los recibe así; a los demás se
+ * les quitan y solo reciben cuántos hay por grupo (`reserved`: [{ group, count }]).
+ */
+function reserveComments(comments, canSeeReserved) {
+    const counts = new Map();
+    comments.forEach(({ group }) => counts.set(group, (counts.get(group) ?? 0) + 1));
+    const isReserved = ({ group }) => counts.get(group) <= RESERVED_COMMENTS_MAX;
+    const marked = comments.map((comment) => ({ ...comment, reserved: isReserved(comment) }));
+    if (canSeeReserved) return { comments: marked, reserved: [] };
+    return {
+        comments: marked.filter(({ reserved }) => !reserved),
+        reserved: [...counts.entries()]
+            .filter(([, count]) => count <= RESERVED_COMMENTS_MAX)
+            .map(([group, count]) => ({ group, count }))
+            .sort((a, b) => a.group.localeCompare(b.group)),
+    };
+}
 
 /**
  * Agrupa las áreas para el reporte. `areas` = [{ id, name }], `responseCount(id)` = respuestas del área.
@@ -219,7 +241,7 @@ const distOf = (values) => values.reduce((dist, value) => { dist[bucket(value) -
  * Los grupos con menos de `minResponses` respuestas (MIN_GROUP_RESPONSES por omisión; cada dimensión
  * puede pedir otro) salen enmascarados (promedios null).
  */
-function computeReport({ questions, dimensions, members, responses, minResponses = MIN_GROUP_RESPONSES }) {
+function computeReport({ questions, dimensions, members, responses, minResponses = MIN_GROUP_RESPONSES, commentGroupOf = () => null }) {
     const rows = responses.map((response) => ({
         ...response,
         scored: questions.flatMap((question) => response.answers
@@ -254,12 +276,13 @@ function computeReport({ questions, dimensions, members, responses, minResponses
             count: values.length,
             dist: distOf(values),
         };
-        // Comentarios sin ningún dato del puesto; con menos de `minResponses` respuestas no se muestran.
+        // Comentarios { text, group }: el grupo (`commentGroupOf`) sirve para agruparlos en pantalla y no
+        // lleva otro dato del puesto. Con menos de `minResponses` respuestas no se muestran.
         if (TEXT_TYPES.includes(question.type)) {
             row.comments = overallMasked ? [] : rows
-                .flatMap((response) => response.answers)
-                .filter((answer) => String(answer.questionId) === String(question.id) && answer.text && String(answer.text).trim())
-                .map((answer) => String(answer.text).trim());
+                .flatMap((response) => response.answers.map((answer) => ({ answer, response })))
+                .filter(({ answer }) => String(answer.questionId) === String(question.id) && answer.text && String(answer.text).trim())
+                .map(({ answer, response }) => ({ text: String(answer.text).trim(), group: commentGroupOf(response) }));
         }
         return row;
     });
@@ -331,5 +354,7 @@ module.exports = {
     MIN_AREA_RESPONSES,
     OTHER_AREAS,
     groupAreas,
+    reserveComments,
+    RESERVED_COMMENTS_MAX,
     isValidDay,
 };

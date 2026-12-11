@@ -16,8 +16,13 @@ const HrSurveyResponse = require('../../models/rrhh/hrSurveyResponse.models');
 const HrSurveyAnswer = require('../../models/rrhh/hrSurveyAnswer.models');
 const {
     validateSurveyForPublish, resolveSurveyStatus, computeReport, isValidDay,
-    groupAreas, MIN_AREA_RESPONSES, OTHER_AREAS,
+    groupAreas, reserveComments, MIN_AREA_RESPONSES, OTHER_AREAS,
 } = require('../../utils/hrSurveyScoring');
+
+// Grupo de comentarios de quien no está en ninguna empresa con yate, y de respuestas sin empresas
+// (anteriores a que se guardaran).
+const OUTSIDE_FLEET = 'Fuera de la flota';
+const UNKNOWN_GROUP = 'Sin clasificar';
 const AppError = require('../../errors/AppError');
 const { byDisplayOrder } = require('../../utils/displayOrder');
 
@@ -219,8 +224,10 @@ async function buildAreas(fleetMembers, fleetResponses) {
  *   filtra a esa área de la flota. Las empresas sin yate no entran a este corte.
  * Empresa y área no se combinan, y no hay cortes por cargo, yate ni tipo de personal: con grupos
  * tan chicos se adivina quién respondió.
+ * Los comentarios van agrupados por área de la flota ("Otras áreas" incluida) o "Fuera de la flota".
+ * Por pregunta, un grupo con 4 comentarios o menos solo lo ven gerencia y admin (`canSeeReserved`).
  */
-async function buildReport({ survey, responses, companyId, areaId }) {
+async function buildReport({ survey, responses, companyId, areaId, canSeeReserved = false }) {
     if (companyId && areaId) throw new AppError('Empresa y área no se combinan: elige solo una', 400);
 
     let members = await loadMembers(survey.id, survey.positions.map((entry) => entry.positionId));
@@ -238,6 +245,19 @@ async function buildReport({ survey, responses, companyId, areaId }) {
     const fleetResponses = responses.filter(inFleet);
     const { groups: areaGroups, areas, areaOf, mergedIds } = await buildAreas(fleetMembers, fleetResponses);
     const questions = sortByOrder(survey.questions);
+    const areaName = new Map(areaGroups.map(({ id, name }) => [id, name]));
+    const commentGroupOf = (entry) => {
+        if (!entry.companyIds?.length) return UNKNOWN_GROUP;
+        return inFleet(entry) ? areaName.get(areaOf(entry)) ?? UNKNOWN_GROUP : OUTSIDE_FLEET;
+    };
+    const withReserved = (report) => ({
+        ...report,
+        questions: report.questions.map((question) => {
+            if (!question.comments) return question;
+            const { comments, reserved } = reserveComments(question.comments, canSeeReserved);
+            return { ...question, comments, reservedComments: reserved };
+        }),
+    });
 
     if (areaId) {
         if (mergedIds.includes(areaId)) {
@@ -251,8 +271,9 @@ async function buildReport({ survey, responses, companyId, areaId }) {
             responses: fleetResponses.filter(inArea),
             dimensions: [],
             minResponses: MIN_AREA_RESPONSES,
+            commentGroupOf,
         });
-        return { ...report, companies, areas };
+        return { ...withReserved(report), companies, areas };
     }
 
     let scoped = responses;
@@ -269,8 +290,9 @@ async function buildReport({ survey, responses, companyId, areaId }) {
         members,
         responses: scoped,
         dimensions: [{ key: 'company', groups: visibleCompanies, keysOf: scopedCompanyIds }],
+        commentGroupOf,
     });
-    if (companyId) return { ...report, companies, areas };
+    if (companyId) return { ...withReserved(report), companies, areas };
 
     // La comparación por área se calcula solo sobre la flota, sin quienes no están en una empresa con yate.
     const { area } = computeReport({
@@ -279,7 +301,7 @@ async function buildReport({ survey, responses, companyId, areaId }) {
         responses: fleetResponses,
         dimensions: [{ key: 'area', groups: areaGroups, keysOf: (entry) => [areaOf(entry)], minResponses: MIN_AREA_RESPONSES }],
     }).dimensions;
-    return { ...report, dimensions: { ...report.dimensions, area }, companies, areas };
+    return { ...withReserved(report), dimensions: { ...report.dimensions, area }, companies, areas };
 }
 
 const withStatus = (survey) => resolveSurveyStatus({
@@ -336,7 +358,7 @@ class HrSurveyService {
      * Tabulación agregada. Los ids salen crudos (el controlador los codifica) y nunca
      * se devuelven ids de respuestas ni de personas.
      */
-    static async getResults(id, { companyId, areaId } = {}) {
+    static async getResults(id, { companyId, areaId, canSeeReserved = false } = {}) {
         const survey = await HrSurvey.findByPk(id, {
             include: FULL_INCLUDE,
             order: [
@@ -357,7 +379,7 @@ class HrSurveyService {
             answers: response.answers.map(({ questionId, score, text }) => ({ questionId, score, text })),
         }));
 
-        const report = await buildReport({ survey, responses, companyId, areaId });
+        const report = await buildReport({ survey, responses, companyId, areaId, canSeeReserved });
 
         return { survey: { ...survey.toJSON(), status: withStatus(survey) }, report };
     }
