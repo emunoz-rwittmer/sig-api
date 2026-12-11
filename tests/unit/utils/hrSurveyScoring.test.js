@@ -197,21 +197,20 @@ describe('hrSurveyScoring', () => {
             expect(report.overall).toMatchObject({ masked: true, average: null });
         });
 
-        it('devuelve los comentarios sin datos del puesto y los oculta con menos de 5 respuestas', () => {
+        it('devuelve los comentarios con su departamento y los oculta con menos de 5 respuestas', () => {
             const withText = [scale(), texto()];
             const answer = (text) => ({ departamentId: 9, answers: [{ questionId: 2, score: 4 }, { questionId: 3, text }] });
             const five = [answer('bien'), answer('   '), answer('mal'), answer(''), answer('regular')];
             const report = computeReport({ questions: withText, dimensions: [], members: [], responses: five });
             const comments = report.questions.find((q) => q.questionId === 3);
-            expect(comments).toMatchObject({ statement: 'T', type: 'texto', comments: ['bien', 'mal', 'regular'] });
+            expect(comments).toMatchObject({ statement: 'T', type: 'texto', comments: [
+                { text: 'bien', departamentId: 9 }, { text: 'mal', departamentId: 9 }, { text: 'regular', departamentId: 9 },
+            ] });
             expect(report.questions.find((q) => q.questionId === 2).comments).toBeUndefined();
 
             const few = computeReport({ questions: withText, dimensions: [], members: [], responses: five.slice(0, 4) });
             expect(few.questions.find((q) => q.questionId === 3).comments).toEqual([]);
 
-            const hidden = computeReport({ questions: withText, dimensions: [], members: [], responses: five, withComments: false });
-            expect(hidden.questions.find((q) => q.questionId === 3).comments).toEqual([]);
-            expect(hidden.questions.find((q) => q.questionId === 2).average).toBe(4);
         });
     });
 

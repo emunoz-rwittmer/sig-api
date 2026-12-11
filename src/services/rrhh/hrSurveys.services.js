@@ -188,7 +188,8 @@ async function loadMembers(surveyId, positionIds) {
  * cruzarlos deja celdas de 1 o 2 personas que se pueden despejar restando una vista de la otra.
  * - `companyId`: toda la población y los comentarios quedan en esa empresa.
  * - `departamentId`: un departamento con al menos MIN_GROUP_RESPONSES respuestas, o "Otros
- *   departamentos" (los chicos juntos). En esta vista no se devuelven comentarios.
+ *   departamentos" (los chicos juntos).
+ * Los comentarios van con el nombre del departamento de quien los escribió, por decisión de Gerencia/RRHH.
  * No hay cortes por cargo, yate ni tipo de personal: con grupos tan chicos se adivina quién respondió.
  */
 async function buildReport({ survey, responses, companyId, departamentId }) {
@@ -249,9 +250,14 @@ async function buildReport({ survey, responses, companyId, departamentId }) {
         members,
         responses: scoped,
         dimensions,
-        withComments: !departamentId,
     });
-    return { ...report, companies, departaments, commentsHidden: Boolean(departamentId) };
+    // Cada comentario lleva el nombre de su departamento real (no "Otros"), para agruparlos en pantalla.
+    const departamentName = new Map(departamentRows.map(({ id, name }) => [id, name]));
+    const questions = report.questions.map((question) => (question.comments ? {
+        ...question,
+        comments: question.comments.map(({ text, departamentId: id }) => ({ text, departament: departamentName.get(id) ?? 'Sin departamento' })),
+    } : question));
+    return { ...report, questions, companies, departaments };
 }
 
 const withStatus = (survey) => resolveSurveyStatus({

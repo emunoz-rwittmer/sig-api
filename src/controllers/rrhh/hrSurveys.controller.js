@@ -79,8 +79,8 @@ const encodeDimension = (dimension) => (dimension ? {
     ])),
 } : { groups: [], byQuestion: {} });
 
-// Vista por empresa y por departamento. Los comentarios van sin ningún dato del puesto de quien los
-// escribió, y no se devuelven al filtrar por departamento (`commentsHidden`).
+// Vista por empresa y por departamento. Cada comentario va como { text, departament } (nombre del
+// departamento de quien lo escribió), sin otros datos del puesto.
 const toResultsDto = ({ survey, report }) => {
     return {
         survey: {
@@ -95,7 +95,6 @@ const toResultsDto = ({ survey, report }) => {
             categories: report.categories,
             companies: report.companies.map((company) => ({ ...company, id: Utils.encode(company.id) })),
             departaments: report.departaments.map((departament) => ({ ...departament, id: encodeGroupId(departament.id) })),
-            commentsHidden: report.commentsHidden,
             questions: report.questions.map((question) => ({ ...question, questionId: Utils.encode(question.questionId) })),
             byCompany: encodeDimension(report.dimensions.company),
             byDepartament: encodeDimension(report.dimensions.departament),

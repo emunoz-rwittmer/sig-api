@@ -128,7 +128,7 @@ async function setup() {
 }
 
 describe('HR surveys results', () => {
-    it('tabulates averages and comments with hashed ids and nothing about who answered', async () => {
+    it('tabulates averages and comments (with their departament) with hashed ids and nothing about who answered', async () => {
         const { surveyHash } = await setup();
 
         const response = await request(app).get(`/api/hr-surveys/${surveyHash}/results`).set(bearer(rrhhToken));
@@ -144,13 +144,12 @@ describe('HR surveys results', () => {
         expect(Object.keys(response.body)).toEqual(['survey', 'report']);
         expect(Object.keys(response.body.report.byCompany)).toEqual(['groups', 'byQuestion']);
         expect(Object.keys(response.body.report.byDepartament)).toEqual(['groups', 'byQuestion']);
-        expect(response.body.report.commentsHidden).toBe(false);
 
         const [choice, scale, comments] = response.body.report.questions;
         expect(Utils.decode(choice.questionId)).toBeGreaterThan(0);
         expect(choice).toMatchObject({ statement: '¿Cómo calificas el clima laboral?', type: 'opcion multiple', average: 3.67, count: 6 });
         expect(scale.average).toBe(3.83);
-        expect(comments).toMatchObject({ statement: 'Comentarios', type: 'texto largo', comments: ['Todo bien'] });
+        expect(comments).toMatchObject({ statement: 'Comentarios', type: 'texto largo', comments: [{ text: 'Todo bien', departament: 'Cocina' }] });
         expect(JSON.stringify(response.body)).not.toMatch(/position|staffType|yacht/i);
     });
 
@@ -204,7 +203,7 @@ describe('HR surveys results', () => {
         // Antes salía también "Rolf Test" (los 3 que están en ambas) y parecía mejor valorada dentro de Jhony.
         expect(groupNames(filtered.body)).toEqual(['Jhony Test']);
         expect(filtered.body.report.byCompany.groups[0].average).toBe(filtered.body.report.overall.average);
-        const commentsOf = (body) => body.report.questions.find((question) => question.comments).comments;
+        const commentsOf = (body) => body.report.questions.find((question) => question.comments).comments.map(({ text }) => text);
         expect(commentsOf(all.body).sort()).toEqual(['Ambas', 'Ambas', 'Ambas', 'Ambas', 'Ambas', 'Solo Jhony', 'Solo Jhony', 'Solo Jhony']);
 
         // Los comentarios también respetan el filtro: en Rolf solo están los de quienes son de Rolf.
@@ -233,7 +232,7 @@ describe('HR surveys results', () => {
         expect(JSON.stringify(response.body)).not.toContain('Me reconocerían');
     });
 
-    it('filters by departament, groups small ones in "Otros departamentos" and never sends comments there', async () => {
+    it('filters by departament, groups small ones in "Otros departamentos" and labels each comment with its departament', async () => {
         const [big1, big2, small1, small2] = await Promise.all(['DepGrande Hoteleria', 'DepGrande Cubierta', 'DepChico Sistemas', 'DepChico Ventas']
             .map((name) => createAssignablePosition(name)));
         const staffOf = (position, count) => Promise.all(Array.from({ length: count }, () => createStaffFixture(position)));
@@ -261,10 +260,14 @@ describe('HR surveys results', () => {
         const byDepartament = await results(`?departamentId=${Utils.encode(big1.departamentId)}`);
         expect(byDepartament.status).toBe(200);
         expect(byDepartament.body.report.overall.responses).toBe(5);
-        expect(byDepartament.body.report.commentsHidden).toBe(true);
         expect(byDepartament.body.report.byCompany.groups).toEqual([]);
         expect(byDepartament.body.report.byDepartament.groups).toEqual([]);
-        expect(JSON.stringify(byDepartament.body)).not.toContain('Se nota de dónde soy');
+        const departamentComments = byDepartament.body.report.questions.find((question) => question.comments).comments;
+        expect(departamentComments).toHaveLength(5);
+        departamentComments.forEach((comment) => expect(comment).toEqual({ text: 'Se nota de dónde soy', departament: 'DepGrande Hoteleria' }));
+        // En "Otros" cada comentario lleva su departamento real.
+        const othersComments = (await results('?departamentId=others')).body.report.questions.find((question) => question.comments).comments;
+        expect([...new Set(othersComments.map(({ departament }) => departament))].sort()).toEqual(['DepChico Sistemas', 'DepChico Ventas']);
         expect(byDepartament.body.report.questions[1].average).toBe(5);
 
         expect((await results('?departamentId=others')).body.report.overall.responses).toBe(5);

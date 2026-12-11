@@ -216,7 +216,7 @@ const distOf = (values) => values.reduce((dist, value) => { dist[bucket(value) -
  * varias empresas) y sus `groups`. Lo que no cae en ningún grupo va a "Sin clasificar".
  * Los grupos con menos de MIN_GROUP_RESPONSES respuestas salen enmascarados (promedios null).
  */
-function computeReport({ questions, dimensions, members, responses, withComments = true }) {
+function computeReport({ questions, dimensions, members, responses }) {
     const rows = responses.map((response) => ({
         ...response,
         scored: questions.flatMap((question) => response.answers
@@ -251,13 +251,13 @@ function computeReport({ questions, dimensions, members, responses, withComments
             count: values.length,
             dist: distOf(values),
         };
-        // Comentarios sin ningún dato del puesto; con menos de MIN_GROUP_RESPONSES respuestas no se muestran,
-        // y tampoco con `withComments` en false (vista por departamento: el texto libre delata a quien lo escribió).
+        // Comentarios con el departamento de quien los escribió (para agruparlos, por decisión de
+        // Gerencia/RRHH); con menos de MIN_GROUP_RESPONSES respuestas no se muestran.
         if (TEXT_TYPES.includes(question.type)) {
-            row.comments = overallMasked || !withComments ? [] : rows
-                .flatMap((response) => response.answers)
-                .filter((answer) => String(answer.questionId) === String(question.id) && answer.text && String(answer.text).trim())
-                .map((answer) => String(answer.text).trim());
+            row.comments = overallMasked ? [] : rows
+                .flatMap((response) => response.answers.map((answer) => ({ answer, departamentId: response.departamentId ?? null })))
+                .filter(({ answer }) => String(answer.questionId) === String(question.id) && answer.text && String(answer.text).trim())
+                .map(({ answer, departamentId }) => ({ text: String(answer.text).trim(), departamentId }));
         }
         return row;
     });

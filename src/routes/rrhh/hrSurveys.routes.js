@@ -200,10 +200,10 @@ router.post('/', requireRRHH, HrSurveyController.create);
  *         name: departamentId
  *         schema:
  *           type: string
- *         description: Un departamento de report.departaments (con al menos 5 respuestas) u "others". No devuelve comentarios.
+ *         description: Un departamento de report.departaments (con al menos 5 respuestas) u "others".
  *     responses:
  *       200:
- *         description: "{ survey, report: { overall, categories, companies, departaments, commentsHidden, questions: [{ questionId, statement, type, category, average, count, dist, comments? }], byCompany: { groups, byQuestion }, byDepartament: { groups, byQuestion } } }. Los departamentos con menos de 5 respuestas van juntos en 'Otros departamentos'; con menos de 5 respuestas no hay promedios ni comentarios."
+ *         description: "{ survey, report: { overall, categories, companies, departaments, questions: [{ questionId, statement, type, category, average, count, dist, comments? }], byCompany: { groups, byQuestion }, byDepartament: { groups, byQuestion } } }. Los departamentos con menos de 5 respuestas van juntos en 'Otros departamentos'; cada comentario es { text, departament }; con menos de 5 respuestas no hay promedios ni comentarios."
  *       400:
  *         description: Empresa y departamento a la vez, o un departamento que va dentro de "Otros departamentos"
  *       403:
