@@ -10,6 +10,7 @@ const {
     scoreAnswer,
     computeReport,
     groupDepartaments,
+    reserveComments,
     OTHER_DEPARTAMENTS,
 } = require('../../../src/utils/hrSurveyScoring');
 
@@ -211,6 +212,26 @@ describe('hrSurveyScoring', () => {
             const few = computeReport({ questions: withText, dimensions: [], members: [], responses: five.slice(0, 4) });
             expect(few.questions.find((q) => q.questionId === 3).comments).toEqual([]);
 
+        });
+    });
+
+    describe('reserveComments', () => {
+        const of = (departament, count) => Array.from({ length: count }, (_, index) => ({ text: `${departament} ${index}`, departament }));
+        const comments = [...of('Hotelería', 5), ...of('Sistemas', 2), ...of('Ventas', 4)];
+
+        it('a quien no es gerencia le quita los departamentos con 4 comentarios o menos y le dice cuántos hay', () => {
+            const result = reserveComments(comments, false);
+            expect(result.comments).toHaveLength(5);
+            expect(result.comments.every(({ departament, reserved }) => departament === 'Hotelería' && !reserved)).toBe(true);
+            expect(result.reserved).toEqual([{ departament: 'Sistemas', count: 2 }, { departament: 'Ventas', count: 4 }]);
+        });
+
+        it('a gerencia le deja todos, marcando los reservados', () => {
+            const result = reserveComments(comments, true);
+            expect(result.comments).toHaveLength(11);
+            expect(result.comments.filter(({ reserved }) => reserved).map(({ departament }) => departament))
+                .toEqual(['Sistemas', 'Sistemas', 'Ventas', 'Ventas', 'Ventas', 'Ventas']);
+            expect(result.reserved).toEqual([]);
         });
     });
 

@@ -149,7 +149,10 @@ describe('HR surveys results', () => {
         expect(Utils.decode(choice.questionId)).toBeGreaterThan(0);
         expect(choice).toMatchObject({ statement: '¿Cómo calificas el clima laboral?', type: 'opcion multiple', average: 3.67, count: 6 });
         expect(scale.average).toBe(3.83);
-        expect(comments).toMatchObject({ statement: 'Comentarios', type: 'texto largo', comments: [{ text: 'Todo bien', departament: 'Cocina' }] });
+        expect(comments).toMatchObject({ statement: 'Comentarios', type: 'texto largo', comments: [] });
+        // Cocina tiene un solo comentario en esa pregunta: rrhh solo ve cuántos hay; el texto es para gerencia.
+        expect(comments.reservedComments).toEqual([{ departament: 'Cocina', count: 1 }]);
+        expect(JSON.stringify(response.body)).not.toContain('Todo bien');
         expect(JSON.stringify(response.body)).not.toMatch(/position|staffType|yacht/i);
     });
 
@@ -264,10 +267,17 @@ describe('HR surveys results', () => {
         expect(byDepartament.body.report.byDepartament.groups).toEqual([]);
         const departamentComments = byDepartament.body.report.questions.find((question) => question.comments).comments;
         expect(departamentComments).toHaveLength(5);
-        departamentComments.forEach((comment) => expect(comment).toEqual({ text: 'Se nota de dónde soy', departament: 'DepGrande Hoteleria' }));
-        // En "Otros" cada comentario lleva su departamento real.
-        const othersComments = (await results('?departamentId=others')).body.report.questions.find((question) => question.comments).comments;
-        expect([...new Set(othersComments.map(({ departament }) => departament))].sort()).toEqual(['DepChico Sistemas', 'DepChico Ventas']);
+        departamentComments.forEach((comment) => expect(comment).toEqual({ text: 'Se nota de dónde soy', departament: 'DepGrande Hoteleria', reserved: false }));
+        // En "Otros" cada departamento tiene 4 comentarios o menos: rrhh solo ve cuántos hay por departamento.
+        const othersQuestion = (await results('?departamentId=others')).body.report.questions.find((question) => question.comments);
+        expect(othersQuestion.comments).toEqual([]);
+        expect(othersQuestion.reservedComments).toEqual([{ departament: 'DepChico Sistemas', count: 2 }, { departament: 'DepChico Ventas', count: 3 }]);
+        // El administrador sí los ve, marcados como reservados y con su departamento real.
+        const asAdmin = await request(app).get(`/api/hr-surveys/${created.body.surveyId}/results?departamentId=others`).set(bearer(adminToken));
+        const adminComments = asAdmin.body.report.questions.find((question) => question.comments).comments;
+        expect(adminComments).toHaveLength(5);
+        expect(adminComments.every(({ reserved }) => reserved)).toBe(true);
+        expect([...new Set(adminComments.map(({ departament }) => departament))].sort()).toEqual(['DepChico Sistemas', 'DepChico Ventas']);
         expect(byDepartament.body.report.questions[1].average).toBe(5);
 
         expect((await results('?departamentId=others')).body.report.overall.responses).toBe(5);
@@ -276,6 +286,27 @@ describe('HR surveys results', () => {
         const { company } = await createCompanyWithYacht('Cruce Test', 'Yate Cruce Test');
         expect((await results(`?departamentId=others&companyId=${Utils.encode(company.id)}`)).status).toBe(400);
     }, 120000);
+
+    it('lets gerencia read the list and the results with the reserved comments, but not manage surveys', async () => {
+        const { surveyHash } = await setup();
+        const role = await Roles.create({ name: 'gerencia_uio' });
+        const email = 'gerencia-results@example.com';
+        await Users.create({ firstName: 'Gerencia', lastName: 'Results', email, password: TEST_USER.password, roleId: role.id, active: true });
+        const login = await request(app).post('/api/auth/login').send({ email, password: TEST_USER.password });
+        expect(login.status).toBe(200);
+        const token = login.body.token;
+
+        expect((await request(app).get('/api/hr-surveys').set(bearer(token))).status).toBe(200);
+        const results = await request(app).get(`/api/hr-surveys/${surveyHash}/results`).set(bearer(token));
+        expect(results.status).toBe(200);
+        const comments = results.body.report.questions.find((question) => question.comments);
+        expect(comments.comments).toEqual([{ text: 'Todo bien', departament: 'Cocina', reserved: true }]);
+        expect(comments.reservedComments).toEqual([]);
+
+        expect((await request(app).post('/api/hr-surveys').set(bearer(token)).send({ name: 'No' })).status).toBe(403);
+        expect((await request(app).get(`/api/hr-surveys/${surveyHash}`).set(bearer(token))).status).toBe(403);
+        expect((await request(app).post(`/api/hr-surveys/${surveyHash}/reset`).set(bearer(token))).status).toBe(403);
+    });
 
     it('lets admin see the results too', async () => {
         const { surveyHash } = await setup();

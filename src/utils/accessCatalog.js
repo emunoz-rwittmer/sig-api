@@ -135,4 +135,4 @@ function legacyPermissionsForRole(role) {
     return permissions;
 }
 
-module.exports = { MODULES, getPublicCatalog, sanitizePermissions, legacyPermissionsForRole };
+module.exports = { MODULES, GERENCIA, getPublicCatalog, sanitizePermissions, legacyPermissionsForRole };

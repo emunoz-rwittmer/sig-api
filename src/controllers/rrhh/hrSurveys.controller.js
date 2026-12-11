@@ -4,6 +4,10 @@ const Utils = require('../../utils/Utils');
 const AppError = require('../../errors/AppError');
 const { parseDisplayOrder } = require('../../utils/displayOrder');
 const { OTHER_DEPARTAMENTS } = require('../../utils/hrSurveyScoring');
+const { GERENCIA } = require('../../utils/accessCatalog');
+
+// Ven los comentarios de departamentos con pocos comentarios: gerencia y el administrador del panel.
+const canSeeReservedComments = (req) => GERENCIA.includes(req.userRol) || (req.userRol === 'admin' && req.userKind !== 'staff');
 
 const decodeId = (value, fieldName) => {
     let id;
@@ -79,8 +83,8 @@ const encodeDimension = (dimension) => (dimension ? {
     ])),
 } : { groups: [], byQuestion: {} });
 
-// Vista por empresa y por departamento. Cada comentario va como { text, departament } (nombre del
-// departamento de quien lo escribió), sin otros datos del puesto.
+// Vista por empresa y por departamento. Cada comentario va como { text, departament, reserved }
+// (nombre del departamento de quien lo escribió), sin otros datos del puesto.
 const toResultsDto = ({ survey, report }) => {
     return {
         survey: {
@@ -128,7 +132,9 @@ const getResults = async (req, res, next) => {
         const { departamentId: rawDepartament } = req.query;
         let departamentId;
         if (rawDepartament) departamentId = rawDepartament === OTHER_DEPARTAMENTS ? OTHER_DEPARTAMENTS : decodeId(rawDepartament, 'departamentId');
-        const result = await HrSurveyService.getResults(surveyId, { companyId, departamentId });
+        const result = await HrSurveyService.getResults(surveyId, {
+            companyId, departamentId, canSeeReserved: canSeeReservedComments(req),
+        });
         res.status(200).json(toResultsDto(result));
     } catch (error) {
         next(error);
