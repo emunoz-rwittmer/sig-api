@@ -217,6 +217,44 @@ router.get('/:survey_id/results', requireResults, HrSurveyController.getResults)
 
 /**
  * @openapi
+ * /hr-surveys/{survey_id}/results/excel:
+ *   get:
+ *     summary: Excel de resultados con el molde común de reportes (mismo acceso y filtros que /results)
+ *     tags: [HrSurveys]
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: survey_id
+ *         required: true
+ *         schema:
+ *           type: string
+ *       - in: query
+ *         name: companyId
+ *         required: false
+ *         schema:
+ *           type: string
+ *       - in: query
+ *         name: areaId
+ *         required: false
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: "Libro .xlsx con hojas Resumen (indicadores, categorías y, sin filtros, comparación entre empresas y entre áreas de la flota), Por pregunta y Comentarios. Sin datos de quien respondió."
+ *         content:
+ *           application/vnd.openxmlformats-officedocument.spreadsheetml.sheet: {}
+ *       400:
+ *         description: Se pidió empresa y área a la vez, o un área que está dentro de "Otras áreas"
+ *       403:
+ *         description: Sin acceso a los resultados
+ *       404:
+ *         description: Encuesta no encontrada
+ */
+router.get('/:survey_id/results/excel', requireResults, HrSurveyController.getResultsExcel);
+
+/**
+ * @openapi
  * /hr-surveys/{survey_id}:
  *   get:
  *     summary: Obtener una encuesta con sus preguntas y cargos

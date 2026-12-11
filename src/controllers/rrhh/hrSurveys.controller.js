@@ -4,6 +4,7 @@ const Utils = require('../../utils/Utils');
 const AppError = require('../../errors/AppError');
 const { parseDisplayOrder } = require('../../utils/displayOrder');
 const { OTHER_AREAS } = require('../../utils/hrSurveyScoring');
+const { sendHrSurveyResultsExcel } = require('./hrSurveyResultsExcel');
 
 const decodeId = (value, fieldName) => {
     let id;
@@ -120,15 +121,30 @@ const getById = async (req, res, next) => {
     }
 };
 
+// Filtro de resultados: `companyId` o `areaId` (hash, o "others" para "Otras áreas").
+const resultsFilterOf = (query) => {
+    const companyId = query.companyId ? decodeId(query.companyId, 'companyId') : undefined;
+    let areaId;
+    if (query.areaId) areaId = query.areaId === OTHER_AREAS ? OTHER_AREAS : decodeId(query.areaId, 'areaId');
+    return { companyId, areaId };
+};
+
 const getResults = async (req, res, next) => {
     try {
         const surveyId = decodeId(req.params.survey_id, 'survey_id');
-        const companyId = req.query.companyId ? decodeId(req.query.companyId, 'companyId') : undefined;
-        const { areaId: rawAreaId } = req.query;
-        let areaId;
-        if (rawAreaId) areaId = rawAreaId === OTHER_AREAS ? OTHER_AREAS : decodeId(rawAreaId, 'areaId');
-        const result = await HrSurveyService.getResults(surveyId, { companyId, areaId });
+        const result = await HrSurveyService.getResults(surveyId, resultsFilterOf(req.query));
         res.status(200).json(toResultsDto(result));
+    } catch (error) {
+        next(error);
+    }
+};
+
+const getResultsExcel = async (req, res, next) => {
+    try {
+        const surveyId = decodeId(req.params.survey_id, 'survey_id');
+        const filter = resultsFilterOf(req.query);
+        const result = await HrSurveyService.getResults(surveyId, filter);
+        await sendHrSurveyResultsExcel(res, result, filter);
     } catch (error) {
         next(error);
     }
@@ -203,6 +219,7 @@ const HrSurveyController = {
     getAll,
     getById,
     getResults,
+    getResultsExcel,
     create,
     update,
     remove,

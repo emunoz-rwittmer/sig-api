@@ -10,6 +10,7 @@ const Users = require('../../../src/models/catalogs/user.models');
 const HrSurveyResponse = require('../../../src/models/rrhh/hrSurveyResponse.models');
 const HrSurveyAnswer = require('../../../src/models/rrhh/hrSurveyAnswer.models');
 const Utils = require('../../../src/utils/Utils');
+const XLSX = require('xlsx');
 
 let app;
 let adminToken;
@@ -39,6 +40,25 @@ afterAll(async () => {
 });
 
 const bearer = (token) => ({ Authorization: `Bearer ${token}` });
+
+// Descarga el Excel de resultados y devuelve { status, sheets: { nombre: [[celdas]] } }.
+async function downloadExcel(surveyHash, query = '') {
+    const response = await request(app)
+        .get(`/api/hr-surveys/${surveyHash}/results/excel${query}`)
+        .set(bearer(rrhhToken))
+        .buffer(true)
+        .parse((res, callback) => {
+            const chunks = [];
+            res.on('data', (chunk) => chunks.push(chunk));
+            res.on('end', () => callback(null, Buffer.concat(chunks)));
+        });
+    if (response.status !== 200) return { status: response.status };
+    const workbook = XLSX.read(response.body, { type: 'buffer' });
+    const sheets = Object.fromEntries(workbook.SheetNames.map((name) => [
+        name, XLSX.utils.sheet_to_json(workbook.Sheets[name], { header: 1, defval: null }),
+    ]));
+    return { status: 200, sheets, text: JSON.stringify(sheets) };
+}
 
 let staffCounter = 0;
 async function createStaffFixture(position) {
@@ -275,6 +295,33 @@ describe('HR surveys results', () => {
             expect((await results(surveyHash, `?areaId=${Utils.encode(sales.departamentId)}`)).status).toBe(400);
         });
 
+        it('exports the same cuts to the styled Excel', async () => {
+            const { surveyHash, hotel, agency } = await areaSetup();
+
+            const all = await downloadExcel(surveyHash);
+            expect(all.status).toBe(200);
+            expect(Object.keys(all.sheets)).toEqual(['Resumen', 'Por pregunta', 'Comentarios']);
+            const resumen = all.sheets.Resumen;
+            expect(resumen[1][1]).toBe('Por área · Todas las empresas');
+            const rowOf = (rows, first) => rows.find((row) => row[0] === first);
+            expect(rowOf(resumen, 'COMPARACIÓN ENTRE EMPRESAS')).toBeTruthy();
+            expect(rowOf(resumen, 'COMPARACIÓN ENTRE ÁREAS DE LA FLOTA')).toBeTruthy();
+            expect(rowOf(resumen, 'Hotelería').slice(0, 5)).toEqual(['Hotelería', 6, 6, 100, 5]);
+            expect(rowOf(resumen, 'Otras áreas').slice(0, 3)).toEqual(['Otras áreas', 7, 7]);
+            expect(resumen.some((row) => String(row[0]).includes('"Otras áreas" junta Cubierta, Mantenimiento'))).toBe(true);
+            expect(all.text).not.toContain('Ventas');
+            const header = all.sheets['Por pregunta'][5];
+            expect(header).toEqual(expect.arrayContaining(['Pregunta', 'Promedio', 'Agencia', 'Área: Hotelería', 'Área: Otras áreas']));
+
+            const hotelOnly = await downloadExcel(surveyHash, `?areaId=${Utils.encode(hotel.departamentId)}`);
+            expect(hotelOnly.sheets.Resumen[1][1]).toBe('Por área · Área Hotelería (flota)');
+            expect(rowOf(hotelOnly.sheets.Resumen, 'COMPARACIÓN ENTRE EMPRESAS')).toBeUndefined();
+            expect(hotelOnly.sheets.Comentarios.slice(6).map((row) => row[1])).toEqual(Array(6).fill('Hotel'));
+            expect(hotelOnly.sheets['Por pregunta'][5]).not.toContain('Agencia');
+
+            expect((await downloadExcel(surveyHash, `?companyId=${Utils.encode(agency.id)}&areaId=${Utils.encode(hotel.departamentId)}`)).status).toBe(400);
+        });
+
         it('does not combine company and area', async () => {
             const { surveyHash, hotel, agency } = await areaSetup();
             const response = await results(surveyHash, `?companyId=${Utils.encode(agency.id)}&areaId=${Utils.encode(hotel.departamentId)}`);
@@ -305,6 +352,11 @@ describe('HR surveys results', () => {
         expect(response.body.report.overall.masked).toBe(true);
         expect(response.body.report.questions.find((question) => question.comments).comments).toEqual([]);
         expect(JSON.stringify(response.body)).not.toContain('Me reconocerían');
+
+        const excel = await downloadExcel(created.body.surveyId, `?companyId=${Utils.encode(company.id)}`);
+        expect(excel.status).toBe(200);
+        expect(excel.text).not.toContain('Me reconocerían');
+        expect(excel.text).toContain('Los comentarios no se muestran: pocas respuestas');
     });
 
     it('lets admin see the results too', async () => {
