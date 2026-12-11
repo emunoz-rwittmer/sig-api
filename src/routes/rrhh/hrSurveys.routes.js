@@ -5,10 +5,14 @@ const { uploadHrSurveyQuestionsMatrix } = require('../../utils/uploadConfigurati
 
 const router = Router();
 const { guard, requireAccess } = require('../../middlewares/access.middleware');
+const { GERENCIA } = require('../../utils/accessCatalog');
+
 const requireRRHH = guard(['rrhh.surveys'], { reads: true, legacyRoles: ['admin', 'rrhh', 'psicologos'] });
+// Gerencia solo lee: el listado y los resultados (sin crear, editar ni reiniciar).
+const requireList = requireAccess([['rrhh.surveys', 'view']], ['admin', 'rrhh', 'psicologos', ...GERENCIA]);
 // Ver resultados y reiniciar respuestas es un permiso aparte: no lo tenía todo el que gestiona encuestas.
 // Psicología ve los resultados pero no reinicia respuestas (borra datos).
-const requireResults = requireAccess([['rrhh.surveys', 'results']], ['admin', 'rrhh', 'psicologos']);
+const requireResults = requireAccess([['rrhh.surveys', 'results']], ['admin', 'rrhh', 'psicologos', ...GERENCIA]);
 const requireReset = requireAccess([['rrhh.surveys', 'results']], ['admin', 'rrhh']);
 
 // Las rutas fijas (/questions/*, y luego /me y /:survey_id/results) van antes de /:survey_id.
@@ -174,7 +178,7 @@ router.post('/me/:survey_id/responses', HrSurveyResponseController.submit);
  *       400:
  *         description: Datos inválidos (al publicar se exigen fechas, cargos y preguntas válidas)
  */
-router.get('/', requireRRHH, HrSurveyController.getAll);
+router.get('/', requireList, HrSurveyController.getAll);
 router.post('/', requireRRHH, HrSurveyController.create);
 
 /**
@@ -191,9 +195,21 @@ router.post('/', requireRRHH, HrSurveyController.create);
  *         required: true
  *         schema:
  *           type: string
+ *       - in: query
+ *         name: companyId
+ *         schema:
+ *           type: string
+ *         description: Filtra todo (comentarios incluidos) a una empresa. No se combina con departamentId.
+ *       - in: query
+ *         name: departamentId
+ *         schema:
+ *           type: string
+ *         description: Un departamento de report.departaments (con al menos 5 respuestas) u "others".
  *     responses:
  *       200:
- *         description: "{ survey, report: { overall, categories, companies, questions: [{ questionId, statement, type, category, average, count, dist, comments? }], byCompany: { groups, byQuestion } } }. Con companyId todo queda filtrado a esa empresa, comentarios incluidos; con menos de 3 respuestas no hay promedios ni comentarios."
+ *         description: "{ survey, report: { overall, categories, companies, departaments, questions: [{ questionId, statement, type, category, average, count, dist, comments? }], byCompany: { groups, byQuestion }, byDepartament: { groups, byQuestion } } }. Los departamentos con menos de 5 respuestas van juntos en 'Otros departamentos'; cada comentario es { text, departament, reserved }; por pregunta, los departamentos con 4 comentarios o menos solo los ven gerencia y admin (el resto recibe reservedComments: [{ departament, count }]); con menos de 5 respuestas no hay promedios ni comentarios."
+ *       400:
+ *         description: Empresa y departamento a la vez, o un departamento que va dentro de "Otros departamentos"
  *       403:
  *         description: Rol no autorizado (solo admin y rrhh)
  *       404:

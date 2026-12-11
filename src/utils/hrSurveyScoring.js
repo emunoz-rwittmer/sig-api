@@ -153,9 +153,62 @@ function scoreAnswer(question, answer) {
 }
 
 
-// Grupos con menos respuestas que esto no muestran promedios (protege el anonimato).
-const MIN_GROUP_RESPONSES = 3;
+// Grupos con menos respuestas que esto no muestran promedios ni comentarios (protege el anonimato).
+const MIN_GROUP_RESPONSES = 5;
 const UNCLASSIFIED = 'none';
+const OTHER_DEPARTAMENTS = 'others';
+const OTHER_DEPARTAMENTS_NAME = 'Otros departamentos';
+// En cada pregunta, los departamentos con esta cantidad de comentarios o menos solo los ve gerencia.
+const RESERVED_COMMENTS_MAX = 4;
+
+/**
+ * Comentarios de una pregunta ({ text, departament }). Los de un departamento con
+ * RESERVED_COMMENTS_MAX comentarios o menos van marcados `reserved`: quien puede verlos los recibe
+ * así; a los demás se les quitan y solo reciben cuántos hay por departamento (`reserved`).
+ */
+function reserveComments(comments, canSeeReserved) {
+    const counts = new Map();
+    comments.forEach(({ departament }) => counts.set(departament, (counts.get(departament) ?? 0) + 1));
+    const isReserved = ({ departament }) => counts.get(departament) <= RESERVED_COMMENTS_MAX;
+    const marked = comments.map((comment) => ({ ...comment, reserved: isReserved(comment) }));
+    if (canSeeReserved) return { comments: marked, reserved: [] };
+    return {
+        comments: marked.filter(({ reserved }) => !reserved),
+        reserved: [...counts.entries()]
+            .filter(([, count]) => count <= RESERVED_COMMENTS_MAX)
+            .map(([departament, count]) => ({ departament, count }))
+            .sort((a, b) => a.departament.localeCompare(b.departament)),
+    };
+}
+
+/**
+ * Departamentos que se pueden mostrar por separado. Los que tienen menos de MIN_GROUP_RESPONSES
+ * respuestas se juntan en "Otros departamentos". Si ese grupo queda con 1 a MIN-1 respuestas, su
+ * promedio se podría despejar restando los departamentos visibles del general: se le suma el
+ * departamento visible más chico hasta que alcance el mínimo (supresión secundaria).
+ * `departaments` = [{ id, name }], `responseCount(id)` = respuestas de ese departamento.
+ * Devuelve { visible: [{ id, name }], others: { id, name, departamentIds, names } | null }.
+ */
+function groupDepartaments(departaments, responseCount) {
+    const sorted = [...departaments].sort((a, b) => responseCount(a.id) - responseCount(b.id) || a.name.localeCompare(b.name));
+    const merged = sorted.filter(({ id }) => responseCount(id) < MIN_GROUP_RESPONSES);
+    const visible = sorted.filter(({ id }) => responseCount(id) >= MIN_GROUP_RESPONSES);
+    let mergedResponses = merged.reduce((sum, { id }) => sum + responseCount(id), 0);
+    while (mergedResponses > 0 && mergedResponses < MIN_GROUP_RESPONSES && visible.length) {
+        const smallest = visible.shift();
+        merged.push(smallest);
+        mergedResponses += responseCount(smallest.id);
+    }
+    return {
+        visible: visible.sort((a, b) => a.name.localeCompare(b.name)),
+        others: merged.length ? {
+            id: OTHER_DEPARTAMENTS,
+            name: OTHER_DEPARTAMENTS_NAME,
+            departamentIds: merged.map(({ id }) => id),
+            names: merged.map(({ name }) => name).sort((a, b) => a.localeCompare(b)),
+        } : null,
+    };
+}
 
 // Puntaje de una respuesta llevado a la escala 1-5 del reporte (escala 1-5 queda igual).
 // Escala: usa su rango; opciones: el menor y mayor puntaje de sus opciones.
@@ -220,12 +273,13 @@ function computeReport({ questions, dimensions, members, responses }) {
             count: values.length,
             dist: distOf(values),
         };
-        // Comentarios sin ningún dato del puesto; con menos de MIN_GROUP_RESPONSES respuestas no se muestran.
+        // Comentarios con el departamento de quien los escribió (para agruparlos, por decisión de
+        // Gerencia/RRHH); con menos de MIN_GROUP_RESPONSES respuestas no se muestran.
         if (TEXT_TYPES.includes(question.type)) {
             row.comments = overallMasked ? [] : rows
-                .flatMap((response) => response.answers)
-                .filter((answer) => String(answer.questionId) === String(question.id) && answer.text && String(answer.text).trim())
-                .map((answer) => String(answer.text).trim());
+                .flatMap((response) => response.answers.map((answer) => ({ answer, departamentId: response.departamentId ?? null })))
+                .filter(({ answer }) => String(answer.questionId) === String(question.id) && answer.text && String(answer.text).trim())
+                .map(({ answer, departamentId }) => ({ text: String(answer.text).trim(), departamentId }));
         }
         return row;
     });
@@ -292,7 +346,11 @@ module.exports = {
     resolveSurveyStatus,
     scoreAnswer,
     computeReport,
+    groupDepartaments,
+    reserveComments,
+    RESERVED_COMMENTS_MAX,
     MIN_GROUP_RESPONSES,
     UNCLASSIFIED,
+    OTHER_DEPARTAMENTS,
     isValidDay,
 };
