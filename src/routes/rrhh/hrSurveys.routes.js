@@ -200,18 +200,10 @@ router.post('/', requireRRHH, HrSurveyController.create);
  *         required: false
  *         schema:
  *           type: string
- *         description: Filtra todo el reporte a esa empresa. No se combina con areaId.
- *       - in: query
- *         name: areaId
- *         required: false
- *         schema:
- *           type: string
- *         description: Filtra a un área (departamento) de la flota, juntando todos los yates; `others` = "Otras áreas". No se combina con companyId.
+ *         description: Filtra todo el reporte a esa empresa, comentarios incluidos.
  *     responses:
  *       200:
- *         description: "{ survey, report: { overall, categories, companies, areas: [{ id, name, includes? }], questions: [{ questionId, statement, type, category, average, count, dist, comments?: [{ text, group, reserved }], reservedComments?: [{ group, count }] }], byCompany: { groups, byQuestion }, byArea: { groups, byQuestion } } }. Cada comentario va con su grupo (área de la flota, \"Otras áreas\" o \"Fuera de la flota\"); por pregunta, los grupos con 4 comentarios o menos solo los ven gerencia y admin (el resto recibe reservedComments). Con companyId todo queda filtrado a esa empresa, comentarios incluidos; con menos de 3 respuestas no hay promedios ni comentarios. El corte por área solo cuenta la flota (empresas con yate), y un área con menos de 5 respuestas pasa a \"Otras áreas\"; byArea solo viene sin filtros."
- *       400:
- *         description: Se pidió empresa y área a la vez, o un área que está dentro de "Otras áreas"
+ *         description: "{ survey, report: { overall, categories, companies, questions: [{ questionId, statement, type, category, average, count, dist, comments?: [{ text, group, reserved }], reservedComments?: [{ group, count }] }], dimensions: { company, departament, position, yacht, staffType: { groups, byQuestion } } } }. Con companyId todo queda filtrado a esa empresa; los grupos con menos de 3 respuestas no tienen promedios. Cada comentario va con su grupo (área de la flota, \"Otras áreas\" o \"Fuera de la flota\"); por pregunta, los grupos con 4 comentarios o menos solo los ven gerencia, rrhh y admin (el resto recibe reservedComments)."
  *       403:
  *         description: Rol no autorizado (admin, rrhh, psicólogos y gerencia)
  *       404:
@@ -223,7 +215,7 @@ router.get('/:survey_id/results', requireResults, HrSurveyController.getResults)
  * @openapi
  * /hr-surveys/{survey_id}/results/excel:
  *   get:
- *     summary: Excel de resultados con el molde común de reportes (mismo acceso y filtros que /results)
+ *     summary: Excel de resultados con el molde común de reportes (mismo acceso y filtro que /results)
  *     tags: [HrSurveys]
  *     security:
  *       - bearerAuth: []
@@ -239,17 +231,17 @@ router.get('/:survey_id/results', requireResults, HrSurveyController.getResults)
  *         schema:
  *           type: string
  *       - in: query
- *         name: areaId
+ *         name: dimension
  *         required: false
  *         schema:
  *           type: string
+ *           enum: [company, departament, position, yacht, staffType]
+ *         description: Corte elegido en pantalla; da las columnas de la hoja "Por pregunta".
  *     responses:
  *       200:
- *         description: "Libro .xlsx con hojas Resumen (indicadores, categorías y, sin filtros, comparación entre empresas y entre áreas de la flota), Por pregunta y Comentarios. Sin datos de quien respondió."
+ *         description: "Libro .xlsx con hojas Resumen (indicadores, categorías y la comparación de cada corte), Por pregunta y Comentarios (agrupados, con la misma reserva). Sin datos de quien respondió."
  *         content:
  *           application/vnd.openxmlformats-officedocument.spreadsheetml.sheet: {}
- *       400:
- *         description: Se pidió empresa y área a la vez, o un área que está dentro de "Otras áreas"
  *       403:
  *         description: Sin acceso a los resultados
  *       404:
