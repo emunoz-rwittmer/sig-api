@@ -3,12 +3,11 @@ const { buildQuestionsTemplate, parseQuestionsWorkbook } = require('../../utils/
 const Utils = require('../../utils/Utils');
 const AppError = require('../../errors/AppError');
 const { parseDisplayOrder } = require('../../utils/displayOrder');
-const { OTHER_AREAS } = require('../../utils/hrSurveyScoring');
 const { sendHrSurveyResultsExcel } = require('./hrSurveyResultsExcel');
 const { GERENCIA } = require('../../utils/accessCatalog');
 
-// Ven los comentarios de grupos con pocos comentarios: gerencia y el administrador del panel.
-const canSeeReservedComments = (req) => GERENCIA.includes(req.userRol) || (req.userRol === 'admin' && req.userKind !== 'staff');
+// Ven los comentarios de grupos con pocos comentarios: gerencia, rrhh y el administrador del panel.
+const canSeeReservedComments = (req) => [...GERENCIA, 'rrhh'].includes(req.userRol) || (req.userRol === 'admin' && req.userKind !== 'staff');
 
 const decodeId = (value, fieldName) => {
     let id;
@@ -84,7 +83,8 @@ const encodeDimension = (dimension) => (dimension ? {
     ])),
 } : { groups: [], byQuestion: {} });
 
-// Vistas por empresa y por área de la flota: los comentarios van sin ningún dato del puesto de quien los escribió.
+// Cortes por empresa, departamento y yate. Cada comentario va con su grupo
+// (área de la flota o "Fuera de la flota"), sin otro dato del puesto de quien lo escribió.
 const toResultsDto = ({ survey, report }) => {
     return {
         survey: {
@@ -99,9 +99,7 @@ const toResultsDto = ({ survey, report }) => {
             categories: report.categories,
             companies: report.companies.map((company) => ({ ...company, id: Utils.encode(company.id) })),
             questions: report.questions.map((question) => ({ ...question, questionId: Utils.encode(question.questionId) })),
-            areas: (report.areas ?? []).map((area) => ({ ...area, id: encodeGroupId(area.id) })),
-            byCompany: encodeDimension(report.dimensions.company),
-            byArea: encodeDimension(report.dimensions.area),
+            dimensions: Object.fromEntries(Object.entries(report.dimensions).map(([key, dimension]) => [key, encodeDimension(dimension)])),
         },
     };
 };
@@ -125,14 +123,12 @@ const getById = async (req, res, next) => {
     }
 };
 
-// Filtro de resultados: `companyId` o `areaId` (hash, o "others" para "Otras áreas").
-const resultsFilterOf = (query) => {
-    const companyId = query.companyId ? decodeId(query.companyId, 'companyId') : undefined;
-    let areaId;
-    if (query.areaId) areaId = query.areaId === OTHER_AREAS ? OTHER_AREAS : decodeId(query.areaId, 'areaId');
-    return { companyId, areaId };
-};
-const resultsOptionsOf = (req) => ({ ...resultsFilterOf(req.query), canSeeReserved: canSeeReservedComments(req) });
+// Filtro de resultados: `companyId` (hash). `dimension` solo elige las columnas de "Por pregunta" del Excel.
+const resultsFilterOf = (query) => ({
+    companyId: query.companyId ? decodeId(query.companyId, 'companyId') : undefined,
+    dimension: query.dimension,
+});
+const resultsOptionsOf = (req) => ({ companyId: resultsFilterOf(req.query).companyId, canSeeReserved: canSeeReservedComments(req) });
 
 const getResults = async (req, res, next) => {
     try {
