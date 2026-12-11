@@ -153,9 +153,40 @@ function scoreAnswer(question, answer) {
 }
 
 
-// Grupos con menos respuestas que esto no muestran promedios (protege el anonimato).
-const MIN_GROUP_RESPONSES = 3;
+// Grupos con menos respuestas que esto no muestran promedios ni comentarios (protege el anonimato).
+const MIN_GROUP_RESPONSES = 5;
 const UNCLASSIFIED = 'none';
+const OTHER_DEPARTAMENTS = 'others';
+const OTHER_DEPARTAMENTS_NAME = 'Otros departamentos';
+
+/**
+ * Departamentos que se pueden mostrar por separado. Los que tienen menos de MIN_GROUP_RESPONSES
+ * respuestas se juntan en "Otros departamentos". Si ese grupo queda con 1 a MIN-1 respuestas, su
+ * promedio se podría despejar restando los departamentos visibles del general: se le suma el
+ * departamento visible más chico hasta que alcance el mínimo (supresión secundaria).
+ * `departaments` = [{ id, name }], `responseCount(id)` = respuestas de ese departamento.
+ * Devuelve { visible: [{ id, name }], others: { id, name, departamentIds, names } | null }.
+ */
+function groupDepartaments(departaments, responseCount) {
+    const sorted = [...departaments].sort((a, b) => responseCount(a.id) - responseCount(b.id) || a.name.localeCompare(b.name));
+    const merged = sorted.filter(({ id }) => responseCount(id) < MIN_GROUP_RESPONSES);
+    const visible = sorted.filter(({ id }) => responseCount(id) >= MIN_GROUP_RESPONSES);
+    let mergedResponses = merged.reduce((sum, { id }) => sum + responseCount(id), 0);
+    while (mergedResponses > 0 && mergedResponses < MIN_GROUP_RESPONSES && visible.length) {
+        const smallest = visible.shift();
+        merged.push(smallest);
+        mergedResponses += responseCount(smallest.id);
+    }
+    return {
+        visible: visible.sort((a, b) => a.name.localeCompare(b.name)),
+        others: merged.length ? {
+            id: OTHER_DEPARTAMENTS,
+            name: OTHER_DEPARTAMENTS_NAME,
+            departamentIds: merged.map(({ id }) => id),
+            names: merged.map(({ name }) => name).sort((a, b) => a.localeCompare(b)),
+        } : null,
+    };
+}
 
 // Puntaje de una respuesta llevado a la escala 1-5 del reporte (escala 1-5 queda igual).
 // Escala: usa su rango; opciones: el menor y mayor puntaje de sus opciones.
@@ -185,7 +216,7 @@ const distOf = (values) => values.reduce((dist, value) => { dist[bucket(value) -
  * varias empresas) y sus `groups`. Lo que no cae en ningún grupo va a "Sin clasificar".
  * Los grupos con menos de MIN_GROUP_RESPONSES respuestas salen enmascarados (promedios null).
  */
-function computeReport({ questions, dimensions, members, responses }) {
+function computeReport({ questions, dimensions, members, responses, withComments = true }) {
     const rows = responses.map((response) => ({
         ...response,
         scored: questions.flatMap((question) => response.answers
@@ -220,9 +251,10 @@ function computeReport({ questions, dimensions, members, responses }) {
             count: values.length,
             dist: distOf(values),
         };
-        // Comentarios sin ningún dato del puesto; con menos de MIN_GROUP_RESPONSES respuestas no se muestran.
+        // Comentarios sin ningún dato del puesto; con menos de MIN_GROUP_RESPONSES respuestas no se muestran,
+        // y tampoco con `withComments` en false (vista por departamento: el texto libre delata a quien lo escribió).
         if (TEXT_TYPES.includes(question.type)) {
-            row.comments = overallMasked ? [] : rows
+            row.comments = overallMasked || !withComments ? [] : rows
                 .flatMap((response) => response.answers)
                 .filter((answer) => String(answer.questionId) === String(question.id) && answer.text && String(answer.text).trim())
                 .map((answer) => String(answer.text).trim());
@@ -292,7 +324,9 @@ module.exports = {
     resolveSurveyStatus,
     scoreAnswer,
     computeReport,
+    groupDepartaments,
     MIN_GROUP_RESPONSES,
     UNCLASSIFIED,
+    OTHER_DEPARTAMENTS,
     isValidDay,
 };

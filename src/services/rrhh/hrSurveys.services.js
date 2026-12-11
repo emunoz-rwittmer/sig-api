@@ -13,7 +13,9 @@ const HrSurveyOption = require('../../models/rrhh/hrSurveyOption.models');
 const HrSurveyParticipation = require('../../models/rrhh/hrSurveyParticipation.models');
 const HrSurveyResponse = require('../../models/rrhh/hrSurveyResponse.models');
 const HrSurveyAnswer = require('../../models/rrhh/hrSurveyAnswer.models');
-const { validateSurveyForPublish, resolveSurveyStatus, computeReport, isValidDay } = require('../../utils/hrSurveyScoring');
+const {
+    validateSurveyForPublish, resolveSurveyStatus, computeReport, groupDepartaments, OTHER_DEPARTAMENTS, isValidDay,
+} = require('../../utils/hrSurveyScoring');
 const AppError = require('../../errors/AppError');
 const { byDisplayOrder } = require('../../utils/displayOrder');
 
@@ -157,11 +159,11 @@ async function loadMembers(surveyId, positionIds) {
     const [participations, pending] = await Promise.all([
         HrSurveyParticipation.findAll({
             where: { surveyId },
-            attributes: ['companyIds'],
+            attributes: ['companyIds', 'departamentId'],
             raw: true,
         }),
         positionIds.length ? Staff.findAll({
-            attributes: ['id'],
+            attributes: ['id', 'departamentId'],
             where: {
                 active: true,
                 positionId: positionIds,
@@ -175,15 +177,24 @@ async function loadMembers(surveyId, positionIds) {
         ...participations.map((row) => ({ ...row, responded: true })),
         ...pending.map((staff) => ({
             companyIds: staff.companies.map(({ companyId }) => companyId),
+            departamentId: staff.departamentId,
             responded: false,
         })),
     ];
 }
 
-// Reporte de la encuesta con una sola vista: por empresa. `companyId` filtra toda la población
-// (y los comentarios) a esa empresa. No hay cortes por departamento, cargo, yate ni tipo de personal:
-// con grupos tan chicos se adivina quién respondió.
-async function buildReport({ survey, responses, companyId }) {
+/**
+ * Reporte de la encuesta. Se filtra por empresa O por departamento, nunca por ambos a la vez:
+ * cruzarlos deja celdas de 1 o 2 personas que se pueden despejar restando una vista de la otra.
+ * - `companyId`: toda la población y los comentarios quedan en esa empresa.
+ * - `departamentId`: un departamento con al menos MIN_GROUP_RESPONSES respuestas, o "Otros
+ *   departamentos" (los chicos juntos). En esta vista no se devuelven comentarios.
+ * No hay cortes por cargo, yate ni tipo de personal: con grupos tan chicos se adivina quién respondió.
+ */
+async function buildReport({ survey, responses, companyId, departamentId }) {
+    if (companyId && departamentId) {
+        throw new AppError('Filtra por empresa o por departamento, no por ambos a la vez', 400);
+    }
     let members = await loadMembers(survey.id, survey.positions.map((entry) => entry.positionId));
 
     const companyIds = [...new Set([...members, ...responses].flatMap((entry) => entry.companyIds ?? []))];
@@ -193,22 +204,54 @@ async function buildReport({ survey, responses, companyId }) {
             .sort((a, b) => a.name.localeCompare(b.name))
         : [];
 
+    // Los grupos de departamento salen de todas las respuestas, así son los mismos en cualquier vista.
+    const departamentIds = [...new Set([...members, ...responses].map((entry) => entry.departamentId).filter((id) => id != null))];
+    const departamentRows = departamentIds.length
+        ? (await Departaments.findAll({ where: { id: departamentIds }, attributes: ['id', 'name'] }))
+            .map(({ id, name }) => ({ id, name }))
+        : [];
+    const { visible, others } = groupDepartaments(
+        departamentRows,
+        (id) => responses.filter((response) => response.departamentId === id).length,
+    );
+    const mergedIds = new Set(others?.departamentIds ?? []);
+    const departamentGroupOf = (entry) => (mergedIds.has(entry.departamentId) ? OTHER_DEPARTAMENTS : entry.departamentId);
+    const departamentGroups = [...visible, ...(others ? [{ id: others.id, name: others.name }] : [])];
+    const departaments = [...visible, ...(others ? [{ id: others.id, name: others.name, includes: others.names }] : [])];
+
     let scoped = responses;
     if (companyId) {
         members = members.filter((member) => includesCompany(member, companyId));
         scoped = responses.filter((response) => includesCompany(response, companyId));
     }
+    if (departamentId) {
+        // Un departamento que se juntó en "Otros" no se puede pedir suelto: restándolo de "Otros" se despejaría el resto.
+        if (!departamentGroups.some(({ id }) => id === departamentId)) {
+            throw new AppError('Ese departamento tiene pocas respuestas: sus resultados están dentro de "Otros departamentos"', 400);
+        }
+        members = members.filter((member) => departamentGroupOf(member) === departamentId);
+        scoped = responses.filter((response) => departamentGroupOf(response) === departamentId);
+    }
     // Con una empresa elegida, quien también está en otra no debe aparecer en el grupo de esa otra.
     const scopedCompanyIds = (entry) => (companyId ? [companyId] : entry.companyIds ?? []);
     const visibleCompanies = companyId ? companies.filter(({ id }) => id === companyId) : companies;
+
+    const dimensions = [];
+    // Dentro de un departamento no se separa por empresa (quedarían celdas muy chicas).
+    if (!departamentId) dimensions.push({ key: 'company', groups: visibleCompanies, keysOf: scopedCompanyIds });
+    // La comparación entre departamentos solo se ve con todas las empresas.
+    if (!companyId && !departamentId) {
+        dimensions.push({ key: 'departament', groups: departamentGroups, keysOf: (entry) => [departamentGroupOf(entry)] });
+    }
 
     const report = computeReport({
         questions: sortByOrder(survey.questions),
         members,
         responses: scoped,
-        dimensions: [{ key: 'company', groups: visibleCompanies, keysOf: scopedCompanyIds }],
+        dimensions,
+        withComments: !departamentId,
     });
-    return { ...report, companies };
+    return { ...report, companies, departaments, commentsHidden: Boolean(departamentId) };
 }
 
 const withStatus = (survey) => resolveSurveyStatus({
@@ -265,7 +308,7 @@ class HrSurveyService {
      * Tabulación agregada. Los ids salen crudos (el controlador los codifica) y nunca
      * se devuelven ids de respuestas ni de personas.
      */
-    static async getResults(id, { companyId } = {}) {
+    static async getResults(id, { companyId, departamentId } = {}) {
         const survey = await HrSurvey.findByPk(id, {
             include: FULL_INCLUDE,
             order: [
@@ -277,15 +320,16 @@ class HrSurveyService {
 
         const responseRows = await HrSurveyResponse.findAll({
             where: { surveyId: id },
-            attributes: ['id', 'companyIds'],
+            attributes: ['id', 'companyIds', 'departamentId'],
             include: [{ model: HrSurveyAnswer, as: 'answers', attributes: ['questionId', 'score', 'text'] }],
         });
         const responses = responseRows.map((response) => ({
             companyIds: response.companyIds,
+            departamentId: response.departamentId,
             answers: response.answers.map(({ questionId, score, text }) => ({ questionId, score, text })),
         }));
 
-        const report = await buildReport({ survey, responses, companyId });
+        const report = await buildReport({ survey, responses, companyId, departamentId });
 
         return { survey: { ...survey.toJSON(), status: withStatus(survey) }, report };
     }

@@ -9,6 +9,8 @@ const {
     resolveSurveyStatus,
     scoreAnswer,
     computeReport,
+    groupDepartaments,
+    OTHER_DEPARTAMENTS,
 } = require('../../../src/utils/hrSurveyScoring');
 
 const opts = (n) => Array.from({ length: n }, (_, i) => ({ id: i + 1, text: `Op ${i + 1}`, score: i }));
@@ -151,36 +153,38 @@ describe('hrSurveyScoring', () => {
         const groups = [{ id: 'administrativo', name: 'Administrativo' }, { id: 'operativo', name: 'Operativo' }];
         const dimensions = [{ key: 'staffType', groups, keysOf: (entry) => [entry.staffType] }];
 
-        it('normaliza a 1-5, enmascara grupos de menos de 3 respuestas y manda lo no clasificado aparte', () => {
+        it('normaliza a 1-5, enmascara grupos de menos de 5 respuestas y manda lo no clasificado aparte', () => {
+            const operativo = { staffType: 'operativo', responded: true };
             const report = computeReport({
                 questions,
                 dimensions,
                 members: [
-                    { staffType: 'operativo', responded: true },
-                    { staffType: 'operativo', responded: true },
-                    { staffType: 'operativo', responded: true },
+                    operativo, operativo, operativo, operativo, operativo,
                     { staffType: 'administrativo', responded: false },
                     { staffType: null, responded: true },
                 ],
-                responses: [response('operativo', 5, 2), response('operativo', 4, 2), response('operativo', 3, 0), response(null, 2, 0)],
+                responses: [
+                    response('operativo', 5, 2), response('operativo', 4, 2), response('operativo', 3, 0),
+                    response('operativo', 4, 2), response('operativo', 4, 0), response(null, 2, 0),
+                ],
             });
 
             // Opción con puntajes 0-2 pasa a 1-5: 2 -> 5, 0 -> 1.
-            expect(report.questions.map((q) => q.average)).toEqual([3.5, 3]);
-            expect(report.overall).toMatchObject({ invited: 5, responded: 4, responses: 4, masked: false });
-            expect(report.categories).toEqual([{ name: 'Liderazgo', questions: 1, average: 3.5 }]);
+            expect(report.questions.map((q) => q.average)).toEqual([3.67, 3]);
+            expect(report.overall).toMatchObject({ invited: 7, responded: 6, responses: 6, masked: false });
+            expect(report.categories).toEqual([{ name: 'Liderazgo', questions: 1, average: 3.67 }]);
 
             const { groups: rows, byQuestion } = report.dimensions.staffType;
             expect(rows.map(({ id, invited, responded, responses, masked }) => ({ id, invited, responded, responses, masked }))).toEqual([
-                { id: 'operativo', invited: 3, responded: 3, responses: 3, masked: false },
+                { id: 'operativo', invited: 5, responded: 5, responses: 5, masked: false },
                 { id: 'administrativo', invited: 1, responded: 0, responses: 0, masked: true },
                 { id: 'none', invited: 1, responded: 1, responses: 1, masked: true },
             ]);
-            expect(rows[0].average).toBe(3.83);
+            expect(rows[0].average).toBe(3.7);
             expect(byQuestion[2]).toEqual({ operativo: 4, administrativo: null, none: null });
         });
 
-        it('cuenta una respuesta en cada empresa del colaborador y enmascara todo con menos de 3 respuestas', () => {
+        it('cuenta una respuesta en cada empresa del colaborador y enmascara todo con menos de 5 respuestas', () => {
             const companies = [{ id: 1, name: 'A' }, { id: 2, name: 'B' }];
             const report = computeReport({
                 questions,
@@ -193,21 +197,55 @@ describe('hrSurveyScoring', () => {
             expect(report.overall).toMatchObject({ masked: true, average: null });
         });
 
-        it('devuelve los comentarios sin datos del puesto y los oculta con menos de 3 respuestas', () => {
+        it('devuelve los comentarios sin datos del puesto y los oculta con menos de 5 respuestas', () => {
             const withText = [scale(), texto()];
             const answer = (text) => ({ departamentId: 9, answers: [{ questionId: 2, score: 4 }, { questionId: 3, text }] });
-            const report = computeReport({
-                questions: withText,
-                dimensions: [],
-                members: [],
-                responses: [answer('bien'), answer('   '), answer('mal')],
-            });
+            const five = [answer('bien'), answer('   '), answer('mal'), answer(''), answer('regular')];
+            const report = computeReport({ questions: withText, dimensions: [], members: [], responses: five });
             const comments = report.questions.find((q) => q.questionId === 3);
-            expect(comments).toMatchObject({ statement: 'T', type: 'texto', comments: ['bien', 'mal'] });
+            expect(comments).toMatchObject({ statement: 'T', type: 'texto', comments: ['bien', 'mal', 'regular'] });
             expect(report.questions.find((q) => q.questionId === 2).comments).toBeUndefined();
 
-            const few = computeReport({ questions: withText, dimensions: [], members: [], responses: [answer('bien')] });
+            const few = computeReport({ questions: withText, dimensions: [], members: [], responses: five.slice(0, 4) });
             expect(few.questions.find((q) => q.questionId === 3).comments).toEqual([]);
+
+            const hidden = computeReport({ questions: withText, dimensions: [], members: [], responses: five, withComments: false });
+            expect(hidden.questions.find((q) => q.questionId === 3).comments).toEqual([]);
+            expect(hidden.questions.find((q) => q.questionId === 2).average).toBe(4);
+        });
+    });
+
+    describe('groupDepartaments', () => {
+        const departaments = [
+            { id: 1, name: 'Hotelería' },
+            { id: 2, name: 'Cubierta' },
+            { id: 3, name: 'Sistemas' },
+            { id: 4, name: 'Operaciones' },
+            { id: 5, name: 'Ventas' },
+        ];
+        const counter = (counts) => (id) => counts[id] ?? 0;
+
+        it('junta los departamentos de menos de 5 respuestas en "Otros departamentos"', () => {
+            const { visible, others } = groupDepartaments(departaments, counter({ 1: 12, 2: 8, 3: 2, 4: 1, 5: 3 }));
+            expect(visible.map(({ id }) => id)).toEqual([2, 1]);
+            expect(others).toEqual({
+                id: OTHER_DEPARTAMENTS,
+                name: 'Otros departamentos',
+                departamentIds: [4, 3, 5],
+                names: ['Operaciones', 'Sistemas', 'Ventas'],
+            });
+        });
+
+        it('si "Otros" queda con menos de 5 le suma el visible más chico, para que no se despeje restando', () => {
+            const { visible, others } = groupDepartaments(departaments, counter({ 1: 12, 2: 6, 3: 2, 4: 1 }));
+            expect(visible.map(({ id }) => id)).toEqual([1]);
+            expect(others.departamentIds).toEqual([5, 4, 3, 2]);
+        });
+
+        it('sin departamentos chicos no hay "Otros"', () => {
+            const { visible, others } = groupDepartaments(departaments.slice(0, 2), counter({ 1: 5, 2: 7 }));
+            expect(visible).toHaveLength(2);
+            expect(others).toBeNull();
         });
     });
 });
