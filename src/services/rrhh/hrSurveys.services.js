@@ -14,7 +14,7 @@ const HrSurveyParticipation = require('../../models/rrhh/hrSurveyParticipation.m
 const HrSurveyResponse = require('../../models/rrhh/hrSurveyResponse.models');
 const HrSurveyAnswer = require('../../models/rrhh/hrSurveyAnswer.models');
 const {
-    validateSurveyForPublish, resolveSurveyStatus, computeReport, groupDepartaments, OTHER_DEPARTAMENTS, isValidDay,
+    validateSurveyForPublish, resolveSurveyStatus, computeReport, groupDepartaments, reserveComments, OTHER_DEPARTAMENTS, isValidDay,
 } = require('../../utils/hrSurveyScoring');
 const AppError = require('../../errors/AppError');
 const { byDisplayOrder } = require('../../utils/displayOrder');
@@ -192,7 +192,7 @@ async function loadMembers(surveyId, positionIds) {
  * Los comentarios van con el nombre del departamento de quien los escribió, por decisión de Gerencia/RRHH.
  * No hay cortes por cargo, yate ni tipo de personal: con grupos tan chicos se adivina quién respondió.
  */
-async function buildReport({ survey, responses, companyId, departamentId }) {
+async function buildReport({ survey, responses, companyId, departamentId, canSeeReserved = false }) {
     if (companyId && departamentId) {
         throw new AppError('Filtra por empresa o por departamento, no por ambos a la vez', 400);
     }
@@ -252,11 +252,14 @@ async function buildReport({ survey, responses, companyId, departamentId }) {
         dimensions,
     });
     // Cada comentario lleva el nombre de su departamento real (no "Otros"), para agruparlos en pantalla.
+    // Los departamentos con pocos comentarios en una pregunta quedan reservados para gerencia.
     const departamentName = new Map(departamentRows.map(({ id, name }) => [id, name]));
-    const questions = report.questions.map((question) => (question.comments ? {
-        ...question,
-        comments: question.comments.map(({ text, departamentId: id }) => ({ text, departament: departamentName.get(id) ?? 'Sin departamento' })),
-    } : question));
+    const questions = report.questions.map((question) => {
+        if (!question.comments) return question;
+        const named = question.comments.map(({ text, departamentId: id }) => ({ text, departament: departamentName.get(id) ?? 'Sin departamento' }));
+        const { comments, reserved } = reserveComments(named, canSeeReserved);
+        return { ...question, comments, reservedComments: reserved };
+    });
     return { ...report, questions, companies, departaments };
 }
 
@@ -314,7 +317,7 @@ class HrSurveyService {
      * Tabulación agregada. Los ids salen crudos (el controlador los codifica) y nunca
      * se devuelven ids de respuestas ni de personas.
      */
-    static async getResults(id, { companyId, departamentId } = {}) {
+    static async getResults(id, { companyId, departamentId, canSeeReserved = false } = {}) {
         const survey = await HrSurvey.findByPk(id, {
             include: FULL_INCLUDE,
             order: [
@@ -335,7 +338,7 @@ class HrSurveyService {
             answers: response.answers.map(({ questionId, score, text }) => ({ questionId, score, text })),
         }));
 
-        const report = await buildReport({ survey, responses, companyId, departamentId });
+        const report = await buildReport({ survey, responses, companyId, departamentId, canSeeReserved });
 
         return { survey: { ...survey.toJSON(), status: withStatus(survey) }, report };
     }

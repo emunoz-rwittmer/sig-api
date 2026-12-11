@@ -158,6 +158,28 @@ const MIN_GROUP_RESPONSES = 5;
 const UNCLASSIFIED = 'none';
 const OTHER_DEPARTAMENTS = 'others';
 const OTHER_DEPARTAMENTS_NAME = 'Otros departamentos';
+// En cada pregunta, los departamentos con esta cantidad de comentarios o menos solo los ve gerencia.
+const RESERVED_COMMENTS_MAX = 4;
+
+/**
+ * Comentarios de una pregunta ({ text, departament }). Los de un departamento con
+ * RESERVED_COMMENTS_MAX comentarios o menos van marcados `reserved`: quien puede verlos los recibe
+ * así; a los demás se les quitan y solo reciben cuántos hay por departamento (`reserved`).
+ */
+function reserveComments(comments, canSeeReserved) {
+    const counts = new Map();
+    comments.forEach(({ departament }) => counts.set(departament, (counts.get(departament) ?? 0) + 1));
+    const isReserved = ({ departament }) => counts.get(departament) <= RESERVED_COMMENTS_MAX;
+    const marked = comments.map((comment) => ({ ...comment, reserved: isReserved(comment) }));
+    if (canSeeReserved) return { comments: marked, reserved: [] };
+    return {
+        comments: marked.filter(({ reserved }) => !reserved),
+        reserved: [...counts.entries()]
+            .filter(([, count]) => count <= RESERVED_COMMENTS_MAX)
+            .map(([departament, count]) => ({ departament, count }))
+            .sort((a, b) => a.departament.localeCompare(b.departament)),
+    };
+}
 
 /**
  * Departamentos que se pueden mostrar por separado. Los que tienen menos de MIN_GROUP_RESPONSES
@@ -325,6 +347,8 @@ module.exports = {
     scoreAnswer,
     computeReport,
     groupDepartaments,
+    reserveComments,
+    RESERVED_COMMENTS_MAX,
     MIN_GROUP_RESPONSES,
     UNCLASSIFIED,
     OTHER_DEPARTAMENTS,
