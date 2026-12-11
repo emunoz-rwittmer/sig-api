@@ -83,7 +83,7 @@ const encodeDimension = (dimension) => (dimension ? {
     ])),
 } : { groups: [], byQuestion: {} });
 
-// Cortes por empresa, departamento, cargo, yate y tipo de personal. Cada comentario va con su grupo
+// Cortes por empresa, departamento y yate. Cada comentario va con su grupo
 // (área de la flota o "Fuera de la flota"), sin otro dato del puesto de quien lo escribió.
 const toResultsDto = ({ survey, report }) => {
     return {

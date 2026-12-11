@@ -203,7 +203,7 @@ router.post('/', requireRRHH, HrSurveyController.create);
  *         description: Filtra todo el reporte a esa empresa, comentarios incluidos.
  *     responses:
  *       200:
- *         description: "{ survey, report: { overall, categories, companies, questions: [{ questionId, statement, type, category, average, count, dist, comments?: [{ text, group, reserved }], reservedComments?: [{ group, count }] }], dimensions: { company, departament, position, yacht, staffType: { groups, byQuestion } } } }. Con companyId todo queda filtrado a esa empresa; los grupos con menos de 3 respuestas no tienen promedios. Cada comentario va con su grupo (área de la flota, \"Otras áreas\" o \"Fuera de la flota\"); por pregunta, los grupos con 4 comentarios o menos solo los ven gerencia, rrhh y admin (el resto recibe reservedComments)."
+ *         description: "{ survey, report: { overall, categories, companies, questions: [{ questionId, statement, type, category, average, count, dist, comments?: [{ text, group, reserved }], reservedComments?: [{ group, count }] }], dimensions: { company, departament, yacht: { groups, byQuestion } } } }. Con companyId todo queda filtrado a esa empresa; los grupos con menos de 3 respuestas no tienen promedios. Cada comentario va con su grupo (área de la flota, \"Otras áreas\" o \"Fuera de la flota\"); por pregunta, los grupos con 4 comentarios o menos solo los ven gerencia, rrhh y admin (el resto recibe reservedComments)."
  *       403:
  *         description: Rol no autorizado (admin, rrhh, psicólogos y gerencia)
  *       404:
@@ -235,7 +235,7 @@ router.get('/:survey_id/results', requireResults, HrSurveyController.getResults)
  *         required: false
  *         schema:
  *           type: string
- *           enum: [company, departament, position, yacht, staffType]
+ *           enum: [company, departament, yacht]
  *         description: Corte elegido en pantalla; da las columnas de la hoja "Por pregunta".
  *     responses:
  *       200:

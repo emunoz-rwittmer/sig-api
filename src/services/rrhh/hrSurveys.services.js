@@ -159,10 +159,6 @@ async function countAssignedPending(surveyId, positionIds, field = 'departamentI
     return result;
 }
 
-const STAFF_TYPE_GROUPS = [
-    { id: 'administrativo', name: 'Administrativo' },
-    { id: 'operativo', name: 'Operativo' },
-];
 // En el corte por yate, quien no está en ninguna empresa con yate.
 const OFFICE_GROUP = { id: 'office', name: 'Oficina' };
 
@@ -173,11 +169,11 @@ async function loadMembers(surveyId, positionIds) {
     const [participations, pending] = await Promise.all([
         HrSurveyParticipation.findAll({
             where: { surveyId },
-            attributes: ['companyIds', 'departamentId', 'positionId', 'staffType'],
+            attributes: ['companyIds', 'departamentId'],
             raw: true,
         }),
         positionIds.length ? Staff.findAll({
-            attributes: ['id', 'departamentId', 'positionId', 'staffType'],
+            attributes: ['id', 'departamentId'],
             where: {
                 active: true,
                 positionId: positionIds,
@@ -192,8 +188,6 @@ async function loadMembers(surveyId, positionIds) {
         ...pending.map((staff) => ({
             companyIds: staff.companies.map(({ companyId }) => companyId),
             departamentId: staff.departamentId,
-            positionId: staff.positionId,
-            staffType: staff.staffType,
             responded: false,
         })),
     ];
@@ -215,21 +209,9 @@ async function buildAreas(fleetMembers, fleetResponses) {
     return (entry) => (others?.areaIds.includes(entry.departamentId) ? others.name : names.get(entry.departamentId));
 }
 
-// Cargos de la encuesta más los que quedaron en participaciones o respuestas (cargo cambiado o quitado).
-async function loadPositions(survey, entries) {
-    const positions = survey.positions.map(({ positionId, position }) => ({ id: positionId, name: position?.name ?? `Cargo ${positionId}` }));
-    const extraIds = [...new Set(entries.map(({ positionId }) => positionId))]
-        .filter((positionId) => positionId != null && !positions.some(({ id }) => id === positionId));
-    if (extraIds.length) {
-        (await Positions.findAll({ where: { id: extraIds }, attributes: ['id', 'name'] }))
-            .forEach(({ id, name }) => positions.push({ id, name }));
-    }
-    return positions;
-}
-
 /**
  * Reporte de la encuesta, como al inicio: `companyId` filtra toda la población (y los comentarios) a
- * esa empresa, y se puede ver por empresa, departamento, cargo, yate o tipo de personal. Los grupos con
+ * esa empresa, y se puede ver por empresa, departamento o yate. Los grupos con
  * menos de MIN_GROUP_RESPONSES respuestas no muestran promedios. Quien está en varias empresas, con una
  * empresa elegida, solo cuenta en esa.
  * Los comentarios van agrupados por área de la flota ("Otras áreas" incluida) o "Fuera de la flota".
@@ -251,7 +233,6 @@ async function buildReport({ survey, responses, companyId, canSeeReserved = fals
         ? (await Departaments.findAll({ where: { id: departamentIds }, attributes: ['id', 'name'], raw: true }))
             .sort((a, b) => a.name.localeCompare(b.name))
         : [];
-    const positions = await loadPositions(survey, everyone);
 
     const inFleet = (entry) => (entry.companyIds ?? []).some((id) => fleetIds.has(id));
     const areaOf = await buildAreas(members.filter(inFleet), responses.filter(inFleet));
@@ -286,9 +267,7 @@ async function buildReport({ survey, responses, companyId, canSeeReserved = fals
         dimensions: [
             { key: 'company', groups: visibleCompanies.map(({ id, name }) => ({ id, name })), keysOf: scopedCompanyIds },
             { key: 'departament', groups: departaments, keysOf: (entry) => [entry.departamentId] },
-            { key: 'position', groups: positions, keysOf: (entry) => [entry.positionId] },
             { key: 'yacht', groups: yachtGroups, keysOf: yachtKeys },
-            { key: 'staffType', groups: STAFF_TYPE_GROUPS, keysOf: (entry) => [entry.staffType] },
         ],
         commentGroupOf,
     });
@@ -369,14 +348,12 @@ class HrSurveyService {
 
         const responseRows = await HrSurveyResponse.findAll({
             where: { surveyId: id },
-            attributes: ['id', 'companyIds', 'departamentId', 'positionId', 'staffType'],
+            attributes: ['id', 'companyIds', 'departamentId'],
             include: [{ model: HrSurveyAnswer, as: 'answers', attributes: ['questionId', 'score', 'text'] }],
         });
         const responses = responseRows.map((response) => ({
             companyIds: response.companyIds,
             departamentId: response.departamentId,
-            positionId: response.positionId,
-            staffType: response.staffType,
             answers: response.answers.map(({ questionId, score, text }) => ({ questionId, score, text })),
         }));
 

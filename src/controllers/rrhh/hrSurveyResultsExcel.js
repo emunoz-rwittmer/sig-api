@@ -1,6 +1,6 @@
 // Excel de resultados de una encuesta de RRHH, con el molde común de reportes (utils/excelReport).
 // Sale del mismo reporte que la pantalla: respeta la empresa elegida, trae la comparación por cada corte
-// (empresa, departamento, cargo, yate, tipo de personal), los grupos con pocas respuestas no se muestran
+// (empresa, departamento, yate), los grupos con pocas respuestas no se muestran
 // y los comentarios van agrupados con la misma reserva que en pantalla.
 const {
     createReport, newSheet, writeTable, writeKpis, writeSection, sendWorkbook, formatPeriod, stamp, fileStamp, FIRST_ROW,
@@ -14,9 +14,7 @@ const FOOTER = 'Resultados de encuesta';
 const DIMENSIONS = [
     { key: 'company', label: 'Empresa', title: 'Por empresa' },
     { key: 'departament', label: 'Departamento', title: 'Por departamento' },
-    { key: 'position', label: 'Cargo', title: 'Por cargo' },
     { key: 'yacht', label: 'Yate', title: 'Por yate' },
-    { key: 'staffType', label: 'Tipo de personal', title: 'Por tipo de personal' },
 ];
 
 // Mismos cortes de color que la pantalla: ≥ 4 excelente, ≥ 3 aceptable, ≥ 2.5 en riesgo, menos es crítico.

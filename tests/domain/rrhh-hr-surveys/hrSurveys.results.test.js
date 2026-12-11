@@ -173,7 +173,7 @@ describe('HR surveys results', () => {
             status: 'open',
         });
         expect(Object.keys(response.body)).toEqual(['survey', 'report']);
-        expect(Object.keys(response.body.report.dimensions)).toEqual(['company', 'departament', 'position', 'yacht', 'staffType']);
+        expect(Object.keys(response.body.report.dimensions)).toEqual(['company', 'departament', 'yacht']);
         expect(Object.keys(response.body.report.dimensions.departament)).toEqual(['groups', 'byQuestion']);
 
         const [choice, scale, comments] = response.body.report.questions;
@@ -257,16 +257,15 @@ describe('HR surveys results', () => {
         const deck = await createAssignablePosition('Cubierta');
         const { company: yachtA } = await createCompanyWithYacht('Flota A', 'Yate A');
         const { company: yachtB } = await createCompanyWithYacht('Flota B', 'Yate B');
-        const make = async (position, company, n, staffType) => {
+        const make = async (position, company, n) => {
             const staffs = await Promise.all(Array.from({ length: n }, () => createStaffFixture(position)));
-            await Staff.update({ staffType }, { where: { id: staffs.map(({ id }) => id) } });
             await StaffCompany.bulkCreate(staffs.map((staff) => ({ staffId: staff.id, companyId: company.id })));
             return staffs;
         };
         const groups = [
-            [await make(hotel, yachtA, 3, 'operativo'), 'Bueno', 5],
-            [await make(deck, yachtA, 3, 'operativo'), 'Malo', 1],
-            [await make(hotel, yachtB, 3, 'administrativo'), 'Bueno', 4],
+            [await make(hotel, yachtA, 3), 'Bueno', 5],
+            [await make(deck, yachtA, 3), 'Malo', 1],
+            [await make(hotel, yachtB, 3), 'Bueno', 4],
         ];
         const created = await request(app).post('/api/hr-surveys').set(bearer(adminToken)).send({
             name: 'Cortes', startsAt: '2020-01-01', endsAt: '2099-12-31', active: true,
@@ -281,9 +280,9 @@ describe('HR surveys results', () => {
         const all = (await results()).body.report.dimensions;
         expect(named(all.company)).toEqual(expect.arrayContaining([['Flota A', 6], ['Flota B', 3]]));
         expect(named(all.departament)).toEqual(expect.arrayContaining([['Hotelería', 6], ['Cubierta', 3]]));
-        expect(named(all.position)).toEqual(expect.arrayContaining([['Hotelería', 6], ['Cubierta', 3]]));
         expect(named(all.yacht)).toEqual(expect.arrayContaining([['Yate A', 6], ['Yate B', 3]]));
-        expect(named(all.staffType)).toEqual(expect.arrayContaining([['Operativo', 6], ['Administrativo', 3]]));
+        expect(all.position).toBeUndefined();
+        expect(all.staffType).toBeUndefined();
 
         // Empresa y corte se cruzan, como al inicio: en Flota A, Hotelería tiene 3 respuestas.
         const flotaA = (await results(`?companyId=${Utils.encode(yachtA.id)}`)).body.report.dimensions;
@@ -292,7 +291,7 @@ describe('HR surveys results', () => {
 
         const excel = await downloadExcel(created.body.surveyId, '?dimension=departament');
         const sections = excel.sheets.Resumen.map((row) => row[0]).filter((cell) => typeof cell === 'string' && cell.startsWith('POR '));
-        expect(sections).toEqual(['POR CATEGORÍA', 'POR EMPRESA', 'POR DEPARTAMENTO', 'POR CARGO', 'POR YATE', 'POR TIPO DE PERSONAL']);
+        expect(sections).toEqual(['POR CATEGORÍA', 'POR EMPRESA', 'POR DEPARTAMENTO', 'POR YATE']);
         expect(excel.sheets['Por pregunta'][5]).toEqual(expect.arrayContaining(['Departamento: Hotelería', 'Departamento: Cubierta']));
 
         const excelA = await downloadExcel(created.body.surveyId, `?companyId=${Utils.encode(yachtA.id)}`);
