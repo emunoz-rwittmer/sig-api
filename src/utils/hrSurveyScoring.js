@@ -157,6 +157,39 @@ function scoreAnswer(question, answer) {
 const MIN_GROUP_RESPONSES = 3;
 const UNCLASSIFIED = 'none';
 
+// Corte por área de la flota (departamento: Cubierta, Hotelería, Mantenimiento...). Un área con menos
+// respuestas que esto no se ve sola: pasa a "Otras áreas".
+const MIN_AREA_RESPONSES = 5;
+const OTHER_AREAS = 'others';
+const OTHER_AREAS_NAME = 'Otras áreas';
+
+/**
+ * Agrupa las áreas para el reporte. `areas` = [{ id, name }], `responseCount(id)` = respuestas del área.
+ * Las de menos de MIN_AREA_RESPONSES van a "Otras áreas"; si ese grupo queda con 1 a 4 respuestas se le
+ * suma la menor de las visibles, para que no se pueda despejar por resta.
+ * Devuelve { visible: [{ id, name }], others: { id, name, areaIds, names } | null }.
+ */
+function groupAreas(areas, responseCount) {
+    const sorted = [...areas].sort((a, b) => responseCount(a.id) - responseCount(b.id) || a.name.localeCompare(b.name));
+    const merged = sorted.filter(({ id }) => responseCount(id) < MIN_AREA_RESPONSES);
+    const visible = sorted.filter(({ id }) => responseCount(id) >= MIN_AREA_RESPONSES);
+    let mergedResponses = merged.reduce((sum, { id }) => sum + responseCount(id), 0);
+    while (mergedResponses > 0 && mergedResponses < MIN_AREA_RESPONSES && visible.length) {
+        const smallest = visible.shift();
+        merged.push(smallest);
+        mergedResponses += responseCount(smallest.id);
+    }
+    return {
+        visible: visible.sort((a, b) => a.name.localeCompare(b.name)),
+        others: merged.length ? {
+            id: OTHER_AREAS,
+            name: OTHER_AREAS_NAME,
+            areaIds: merged.map(({ id }) => id),
+            names: merged.map(({ name }) => name).sort((a, b) => a.localeCompare(b)),
+        } : null,
+    };
+}
+
 // Puntaje de una respuesta llevado a la escala 1-5 del reporte (escala 1-5 queda igual).
 // Escala: usa su rango; opciones: el menor y mayor puntaje de sus opciones.
 function normalizeScore(question, score) {
@@ -183,9 +216,10 @@ const distOf = (values) => values.reduce((dist, value) => { dist[bucket(value) -
  * pendientes) y `responses` las respuestas anónimas; ambos traen sus atributos de puesto.
  * Cada dimensión define `keysOf(entry)` -> ids de grupo (varios si el colaborador tiene
  * varias empresas) y sus `groups`. Lo que no cae en ningún grupo va a "Sin clasificar".
- * Los grupos con menos de MIN_GROUP_RESPONSES respuestas salen enmascarados (promedios null).
+ * Los grupos con menos de `minResponses` respuestas (MIN_GROUP_RESPONSES por omisión; cada dimensión
+ * puede pedir otro) salen enmascarados (promedios null).
  */
-function computeReport({ questions, dimensions, members, responses }) {
+function computeReport({ questions, dimensions, members, responses, minResponses = MIN_GROUP_RESPONSES }) {
     const rows = responses.map((response) => ({
         ...response,
         scored: questions.flatMap((question) => response.answers
@@ -199,7 +233,7 @@ function computeReport({ questions, dimensions, members, responses }) {
         .filter((item) => String(item.question.id) === String(question.id)).map(({ value }) => value);
 
     const allValues = pool(rows).map(({ value }) => value);
-    const overallMasked = rows.length < MIN_GROUP_RESPONSES;
+    const overallMasked = rows.length < minResponses;
     const overall = {
         invited: members.length,
         responded: members.filter((member) => member.responded).length,
@@ -220,7 +254,7 @@ function computeReport({ questions, dimensions, members, responses }) {
             count: values.length,
             dist: distOf(values),
         };
-        // Comentarios sin ningún dato del puesto; con menos de MIN_GROUP_RESPONSES respuestas no se muestran.
+        // Comentarios sin ningún dato del puesto; con menos de `minResponses` respuestas no se muestran.
         if (TEXT_TYPES.includes(question.type)) {
             row.comments = overallMasked ? [] : rows
                 .flatMap((response) => response.answers)
@@ -239,7 +273,7 @@ function computeReport({ questions, dimensions, members, responses }) {
     }).sort((a, b) => (b.average ?? 0) - (a.average ?? 0));
 
     const result = {};
-    for (const { key, groups, keysOf } of dimensions) {
+    for (const { key, groups, keysOf, minResponses: groupMin = minResponses } of dimensions) {
         const known = new Set(groups.map(({ id }) => id));
         const groupIdsOf = (entry) => {
             const ids = (keysOf(entry) ?? []).filter((id) => known.has(id));
@@ -256,7 +290,7 @@ function computeReport({ questions, dimensions, members, responses }) {
         const groupRows = all.map(({ id, name }) => {
             const inGroup = rowsIn(id);
             const invited = memberIn(id);
-            const masked = inGroup.length < MIN_GROUP_RESPONSES;
+            const masked = inGroup.length < groupMin;
             return {
                 id,
                 name,
@@ -294,5 +328,8 @@ module.exports = {
     computeReport,
     MIN_GROUP_RESPONSES,
     UNCLASSIFIED,
+    MIN_AREA_RESPONSES,
+    OTHER_AREAS,
+    groupAreas,
     isValidDay,
 };

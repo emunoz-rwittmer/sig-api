@@ -3,6 +3,7 @@ const { buildQuestionsTemplate, parseQuestionsWorkbook } = require('../../utils/
 const Utils = require('../../utils/Utils');
 const AppError = require('../../errors/AppError');
 const { parseDisplayOrder } = require('../../utils/displayOrder');
+const { OTHER_AREAS } = require('../../utils/hrSurveyScoring');
 
 const decodeId = (value, fieldName) => {
     let id;
@@ -70,9 +71,16 @@ const toDetailDto = (survey) => {
 
 const encodeGroupId = (id) => (/^\d+$/.test(String(id)) ? Utils.encode(Number(id)) : id);
 
-// Solo la vista por empresa: los comentarios van sin ningún dato del puesto de quien los escribió.
+const encodeDimension = (dimension) => (dimension ? {
+    groups: dimension.groups.map((group) => ({ ...group, id: encodeGroupId(group.id) })),
+    byQuestion: Object.fromEntries(Object.entries(dimension.byQuestion).map(([questionId, perGroup]) => [
+        Utils.encode(Number(questionId)),
+        Object.fromEntries(Object.entries(perGroup).map(([id, value]) => [encodeGroupId(id), value])),
+    ])),
+} : { groups: [], byQuestion: {} });
+
+// Vistas por empresa y por área de la flota: los comentarios van sin ningún dato del puesto de quien los escribió.
 const toResultsDto = ({ survey, report }) => {
-    const { groups, byQuestion } = report.dimensions.company;
     return {
         survey: {
             id: Utils.encode(survey.id),
@@ -86,13 +94,9 @@ const toResultsDto = ({ survey, report }) => {
             categories: report.categories,
             companies: report.companies.map((company) => ({ ...company, id: Utils.encode(company.id) })),
             questions: report.questions.map((question) => ({ ...question, questionId: Utils.encode(question.questionId) })),
-            byCompany: {
-                groups: groups.map((group) => ({ ...group, id: encodeGroupId(group.id) })),
-                byQuestion: Object.fromEntries(Object.entries(byQuestion).map(([questionId, perGroup]) => [
-                    Utils.encode(Number(questionId)),
-                    Object.fromEntries(Object.entries(perGroup).map(([id, value]) => [encodeGroupId(id), value])),
-                ])),
-            },
+            areas: (report.areas ?? []).map((area) => ({ ...area, id: encodeGroupId(area.id) })),
+            byCompany: encodeDimension(report.dimensions.company),
+            byArea: encodeDimension(report.dimensions.area),
         },
     };
 };
@@ -120,7 +124,10 @@ const getResults = async (req, res, next) => {
     try {
         const surveyId = decodeId(req.params.survey_id, 'survey_id');
         const companyId = req.query.companyId ? decodeId(req.query.companyId, 'companyId') : undefined;
-        const result = await HrSurveyService.getResults(surveyId, { companyId });
+        const { areaId: rawAreaId } = req.query;
+        let areaId;
+        if (rawAreaId) areaId = rawAreaId === OTHER_AREAS ? OTHER_AREAS : decodeId(rawAreaId, 'areaId');
+        const result = await HrSurveyService.getResults(surveyId, { companyId, areaId });
         res.status(200).json(toResultsDto(result));
     } catch (error) {
         next(error);

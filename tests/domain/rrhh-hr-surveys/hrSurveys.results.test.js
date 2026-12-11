@@ -4,6 +4,7 @@ const { createAuthenticatedUser, TEST_USER } = require('../../helpers/auth');
 const { createAssignablePosition, createCompanyWithYacht } = require('../../helpers/staffFixtures');
 const Staff = require('../../../src/models/catalogs/staff.models');
 const StaffCompany = require('../../../src/models/catalogs/staffCompany.models');
+const Yacht = require('../../../src/models/catalogs/yacht.models');
 const Roles = require('../../../src/models/catalogs/roles.models');
 const Users = require('../../../src/models/catalogs/user.models');
 const HrSurveyResponse = require('../../../src/models/rrhh/hrSurveyResponse.models');
@@ -203,6 +204,87 @@ describe('HR surveys results', () => {
         const rolfOnly = await results(rolf.id);
         expect(rolfOnly.body.report.overall.responses).toBe(3);
         expect(commentsOf(rolfOnly.body)).toEqual(['Ambas', 'Ambas', 'Ambas']);
+    });
+
+    describe('fleet areas', () => {
+        // Hotelería repartida en dos yates, Cubierta en uno, Mantenimiento chico y una agencia sin yate.
+        async function areaSetup() {
+            const hotel = await createAssignablePosition('Hotelería');
+            const deck = await createAssignablePosition('Cubierta');
+            const engine = await createAssignablePosition('Mantenimiento');
+            const sales = await createAssignablePosition('Ventas');
+            const { company: yachtA } = await createCompanyWithYacht('Flota A', 'Yate A');
+            const { company: yachtB } = await createCompanyWithYacht('Flota B', 'Yate B');
+            const { company: agency } = await createCompanyWithYacht('Agencia', 'Sin uso');
+            await Yacht.destroy({ where: { companyId: agency.id } });
+
+            const make = async (position, company, n) => {
+                const staffs = await Promise.all(Array.from({ length: n }, () => createStaffFixture(position)));
+                await StaffCompany.bulkCreate(staffs.map((staff) => ({ staffId: staff.id, companyId: company.id })));
+                return staffs;
+            };
+            const groups = [
+                [await make(hotel, yachtA, 3), 'Bueno', 5, 'Hotel'],
+                [await make(hotel, yachtB, 3), 'Bueno', 5, 'Hotel'],
+                [await make(deck, yachtA, 5), 'Malo', 1, 'Cubierta'],
+                [await make(engine, yachtB, 2), 'Malo', 1, 'Máquinas'],
+                [await make(sales, agency, 5), 'Bueno', 4, 'Agencia'],
+            ];
+            const created = await request(app).post('/api/hr-surveys').set(bearer(adminToken)).send({
+                name: 'Por área', startsAt: '2020-01-01', endsAt: '2099-12-31', active: true,
+                positionIds: [hotel, deck, engine, sales].map(({ id }) => Utils.encode(id)),
+                questions: surveyQuestions(),
+            });
+            expect(created.status).toBe(201);
+            for (const [staffs, choice, scale, comment] of groups) {
+                for (const staff of staffs) await submitAs(staff, created.body.surveyId, { choice, scale, comment });
+            }
+            return { surveyHash: created.body.surveyId, hotel, deck, engine, sales, agency };
+        }
+
+        const results = (surveyHash, query = '') => request(app)
+            .get(`/api/hr-surveys/${surveyHash}/results${query}`)
+            .set(bearer(rrhhToken));
+
+        it('groups only the fleet by area, joining every yacht, and leaves companies without a yacht out', async () => {
+            const { surveyHash, hotel, engine, sales } = await areaSetup();
+            const all = await results(surveyHash);
+            expect(all.status).toBe(200);
+
+            const { areas, byArea, overall } = all.body.report;
+            expect(overall.responses).toBe(18);
+            // Mantenimiento (2) no se ve sola y arrastra a Cubierta (5), la menor visible.
+            expect(areas).toEqual([
+                { id: Utils.encode(hotel.departamentId), name: 'Hotelería' },
+                { id: 'others', name: 'Otras áreas', includes: ['Cubierta', 'Mantenimiento'] },
+            ]);
+            expect(byArea.groups.map(({ name, responses }) => [name, responses])).toEqual([['Hotelería', 6], ['Otras áreas', 7]]);
+            expect(JSON.stringify(all.body)).not.toContain('Ventas');
+
+            const hotelOnly = await results(surveyHash, `?areaId=${Utils.encode(hotel.departamentId)}`);
+            expect(hotelOnly.status).toBe(200);
+            expect(hotelOnly.body.report.overall.responses).toBe(6);
+            expect(hotelOnly.body.report.byCompany.groups).toEqual([]);
+            expect(hotelOnly.body.report.byArea.groups).toEqual([]);
+            expect(hotelOnly.body.report.questions.find((question) => question.comments).comments).toEqual(Array(6).fill('Hotel'));
+
+            const othersOnly = await results(surveyHash, '?areaId=others');
+            expect(othersOnly.body.report.overall.responses).toBe(7);
+
+            expect((await results(surveyHash, `?areaId=${Utils.encode(engine.departamentId)}`)).status).toBe(400);
+            expect((await results(surveyHash, `?areaId=${Utils.encode(sales.departamentId)}`)).status).toBe(400);
+        });
+
+        it('does not combine company and area', async () => {
+            const { surveyHash, hotel, agency } = await areaSetup();
+            const response = await results(surveyHash, `?companyId=${Utils.encode(agency.id)}&areaId=${Utils.encode(hotel.departamentId)}`);
+            expect(response.status).toBe(400);
+
+            const byCompany = await results(surveyHash, `?companyId=${Utils.encode(agency.id)}`);
+            expect(byCompany.status).toBe(200);
+            expect(byCompany.body.report.overall.responses).toBe(5);
+            expect(byCompany.body.report.byArea.groups).toEqual([]);
+        });
     });
 
     it('hides comments of a company with fewer than 3 responses', async () => {

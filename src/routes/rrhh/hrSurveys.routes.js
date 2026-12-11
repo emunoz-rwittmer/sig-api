@@ -191,9 +191,23 @@ router.post('/', requireRRHH, HrSurveyController.create);
  *         required: true
  *         schema:
  *           type: string
+ *       - in: query
+ *         name: companyId
+ *         required: false
+ *         schema:
+ *           type: string
+ *         description: Filtra todo el reporte a esa empresa. No se combina con areaId.
+ *       - in: query
+ *         name: areaId
+ *         required: false
+ *         schema:
+ *           type: string
+ *         description: Filtra a un área (departamento) de la flota, juntando todos los yates; `others` = "Otras áreas". No se combina con companyId.
  *     responses:
  *       200:
- *         description: "{ survey, report: { overall, categories, companies, questions: [{ questionId, statement, type, category, average, count, dist, comments? }], byCompany: { groups, byQuestion } } }. Con companyId todo queda filtrado a esa empresa, comentarios incluidos; con menos de 3 respuestas no hay promedios ni comentarios."
+ *         description: "{ survey, report: { overall, categories, companies, areas: [{ id, name, includes? }], questions: [{ questionId, statement, type, category, average, count, dist, comments? }], byCompany: { groups, byQuestion }, byArea: { groups, byQuestion } } }. Con companyId todo queda filtrado a esa empresa, comentarios incluidos; con menos de 3 respuestas no hay promedios ni comentarios. El corte por área solo cuenta la flota (empresas con yate), y un área con menos de 5 respuestas pasa a \"Otras áreas\"; byArea solo viene sin filtros."
+ *       400:
+ *         description: Se pidió empresa y área a la vez, o un área que está dentro de "Otras áreas"
  *       403:
  *         description: Rol no autorizado (solo admin y rrhh)
  *       404:
