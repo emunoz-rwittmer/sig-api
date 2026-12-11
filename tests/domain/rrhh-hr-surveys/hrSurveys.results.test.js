@@ -99,6 +99,9 @@ async function setup() {
     const p2 = await createAssignablePosition('Cubierta');
     const s1 = await createStaffFixture(p1);
     const s2 = await createStaffFixture(p1);
+    const s4 = await createStaffFixture(p1);
+    const s5 = await createStaffFixture(p1);
+    const s6 = await createStaffFixture(p1);
     const pending = await createStaffFixture(p1);
     const s3 = await createStaffFixture(p2);
     const created = await request(app)
@@ -117,6 +120,9 @@ async function setup() {
 
     await submitAs(s1, surveyHash, { choice: 'Bueno', scale: 4, comment: 'Todo bien' });
     await submitAs(s2, surveyHash, { choice: 'Malo', scale: 2 });
+    await submitAs(s4, surveyHash, { choice: 'Bueno', scale: 3 });
+    await submitAs(s5, surveyHash, { choice: 'Bueno', scale: 5 });
+    await submitAs(s6, surveyHash, { choice: 'Malo', scale: 4 });
     await submitAs(s3, surveyHash, { choice: 'Bueno', scale: 5 });
     return { p1, p2, s1, s2, s3, pending, surveyHash };
 }
@@ -137,13 +143,15 @@ describe('HR surveys results', () => {
         });
         expect(Object.keys(response.body)).toEqual(['survey', 'report']);
         expect(Object.keys(response.body.report.byCompany)).toEqual(['groups', 'byQuestion']);
+        expect(Object.keys(response.body.report.byDepartament)).toEqual(['groups', 'byQuestion']);
+        expect(response.body.report.commentsHidden).toBe(false);
 
         const [choice, scale, comments] = response.body.report.questions;
         expect(Utils.decode(choice.questionId)).toBeGreaterThan(0);
-        expect(choice).toMatchObject({ statement: '¿Cómo calificas el clima laboral?', type: 'opcion multiple', average: 3.67, count: 3 });
-        expect(scale.average).toBe(3.67);
+        expect(choice).toMatchObject({ statement: '¿Cómo calificas el clima laboral?', type: 'opcion multiple', average: 3.67, count: 6 });
+        expect(scale.average).toBe(3.83);
         expect(comments).toMatchObject({ statement: 'Comentarios', type: 'texto largo', comments: ['Todo bien'] });
-        expect(JSON.stringify(response.body)).not.toMatch(/departament|position|staffType|yacht/i);
+        expect(JSON.stringify(response.body)).not.toMatch(/position|staffType|yacht/i);
     });
 
     it('never leaks staff ids or response/answer uuids', async () => {
@@ -169,7 +177,7 @@ describe('HR surveys results', () => {
         const { company: rolf } = await createCompanyWithYacht('Rolf Test', 'Yate Rolf Test');
         const { company: jhony } = await createCompanyWithYacht('Jhony Test', 'Yate Jhony Test');
         const onlyJhony = await Promise.all([1, 2, 3].map(() => createStaffFixture(position)));
-        const both = await Promise.all([1, 2, 3].map(() => createStaffFixture(position)));
+        const both = await Promise.all([1, 2, 3, 4, 5].map(() => createStaffFixture(position)));
         await StaffCompany.bulkCreate([
             ...onlyJhony.map((staff) => ({ staffId: staff.id, companyId: jhony.id })),
             ...both.flatMap((staff) => [{ staffId: staff.id, companyId: jhony.id }, { staffId: staff.id, companyId: rolf.id }]),
@@ -192,20 +200,20 @@ describe('HR surveys results', () => {
 
         const filtered = await results(jhony.id);
         expect(filtered.status).toBe(200);
-        expect(filtered.body.report.overall.responses).toBe(6);
+        expect(filtered.body.report.overall.responses).toBe(8);
         // Antes salía también "Rolf Test" (los 3 que están en ambas) y parecía mejor valorada dentro de Jhony.
         expect(groupNames(filtered.body)).toEqual(['Jhony Test']);
         expect(filtered.body.report.byCompany.groups[0].average).toBe(filtered.body.report.overall.average);
         const commentsOf = (body) => body.report.questions.find((question) => question.comments).comments;
-        expect(commentsOf(all.body).sort()).toEqual(['Ambas', 'Ambas', 'Ambas', 'Solo Jhony', 'Solo Jhony', 'Solo Jhony']);
+        expect(commentsOf(all.body).sort()).toEqual(['Ambas', 'Ambas', 'Ambas', 'Ambas', 'Ambas', 'Solo Jhony', 'Solo Jhony', 'Solo Jhony']);
 
         // Los comentarios también respetan el filtro: en Rolf solo están los de quienes son de Rolf.
         const rolfOnly = await results(rolf.id);
-        expect(rolfOnly.body.report.overall.responses).toBe(3);
-        expect(commentsOf(rolfOnly.body)).toEqual(['Ambas', 'Ambas', 'Ambas']);
+        expect(rolfOnly.body.report.overall.responses).toBe(5);
+        expect(commentsOf(rolfOnly.body)).toEqual(['Ambas', 'Ambas', 'Ambas', 'Ambas', 'Ambas']);
     });
 
-    it('hides comments of a company with fewer than 3 responses', async () => {
+    it('hides comments of a company with fewer than 5 responses', async () => {
         const position = await createAssignablePosition('Pocas');
         const { company } = await createCompanyWithYacht('Pocas Test', 'Yate Pocas Test');
         const staffs = await Promise.all([1, 2].map(() => createStaffFixture(position)));
@@ -224,6 +232,47 @@ describe('HR surveys results', () => {
         expect(response.body.report.questions.find((question) => question.comments).comments).toEqual([]);
         expect(JSON.stringify(response.body)).not.toContain('Me reconocerían');
     });
+
+    it('filters by departament, groups small ones in "Otros departamentos" and never sends comments there', async () => {
+        const [big1, big2, small1, small2] = await Promise.all(['DepGrande Hoteleria', 'DepGrande Cubierta', 'DepChico Sistemas', 'DepChico Ventas']
+            .map((name) => createAssignablePosition(name)));
+        const staffOf = (position, count) => Promise.all(Array.from({ length: count }, () => createStaffFixture(position)));
+        const groups = [[big1, await staffOf(big1, 5), 5], [big2, await staffOf(big2, 5), 2], [small1, await staffOf(small1, 2), 1], [small2, await staffOf(small2, 3), 4]];
+        const created = await request(app).post('/api/hr-surveys').set(bearer(adminToken)).send({
+            name: 'Por departamento', startsAt: '2020-01-01', endsAt: '2099-12-31', active: true,
+            positionIds: groups.map(([position]) => Utils.encode(position.id)), questions: surveyQuestions(),
+        });
+        expect(created.status).toBe(201);
+        for (const [, staffs, scale] of groups) {
+            for (const staff of staffs) await submitAs(staff, created.body.surveyId, { choice: 'Bueno', scale, comment: 'Se nota de dónde soy' });
+        }
+        const results = (query = '') => request(app).get(`/api/hr-surveys/${created.body.surveyId}/results${query}`).set(bearer(rrhhToken));
+
+        const all = await results();
+        expect(all.status).toBe(200);
+        expect(all.body.report.departaments).toEqual([
+            { id: Utils.encode(big2.departamentId), name: 'DepGrande Cubierta' },
+            { id: Utils.encode(big1.departamentId), name: 'DepGrande Hoteleria' },
+            { id: 'others', name: 'Otros departamentos', includes: ['DepChico Sistemas', 'DepChico Ventas'] },
+        ]);
+        const others = all.body.report.byDepartament.groups.find((group) => group.id === 'others');
+        expect(others).toMatchObject({ responses: 5, masked: false });
+
+        const byDepartament = await results(`?departamentId=${Utils.encode(big1.departamentId)}`);
+        expect(byDepartament.status).toBe(200);
+        expect(byDepartament.body.report.overall.responses).toBe(5);
+        expect(byDepartament.body.report.commentsHidden).toBe(true);
+        expect(byDepartament.body.report.byCompany.groups).toEqual([]);
+        expect(byDepartament.body.report.byDepartament.groups).toEqual([]);
+        expect(JSON.stringify(byDepartament.body)).not.toContain('Se nota de dónde soy');
+        expect(byDepartament.body.report.questions[1].average).toBe(5);
+
+        expect((await results('?departamentId=others')).body.report.overall.responses).toBe(5);
+        // Un departamento chico no se puede pedir suelto, ni cruzar empresa con departamento.
+        expect((await results(`?departamentId=${Utils.encode(small1.departamentId)}`)).status).toBe(400);
+        const { company } = await createCompanyWithYacht('Cruce Test', 'Yate Cruce Test');
+        expect((await results(`?departamentId=others&companyId=${Utils.encode(company.id)}`)).status).toBe(400);
+    }, 120000);
 
     it('lets admin see the results too', async () => {
         const { surveyHash } = await setup();
@@ -251,7 +300,7 @@ describe('HR surveys results', () => {
         expect(results.status).toBe(200);
         const reset = await request(app).post(`/api/hr-surveys/${surveyHash}/reset`).set(bearer(login.body.token));
         expect(reset.status).toBe(403);
-        expect(await HrSurveyResponse.count({ where: { surveyId: Utils.decode(surveyHash) } })).toBe(3);
+        expect(await HrSurveyResponse.count({ where: { surveyId: Utils.decode(surveyHash) } })).toBe(6);
     });
 
     it('returns 404 for an unknown survey and empty data for a draft', async () => {

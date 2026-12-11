@@ -191,9 +191,21 @@ router.post('/', requireRRHH, HrSurveyController.create);
  *         required: true
  *         schema:
  *           type: string
+ *       - in: query
+ *         name: companyId
+ *         schema:
+ *           type: string
+ *         description: Filtra todo (comentarios incluidos) a una empresa. No se combina con departamentId.
+ *       - in: query
+ *         name: departamentId
+ *         schema:
+ *           type: string
+ *         description: Un departamento de report.departaments (con al menos 5 respuestas) u "others". No devuelve comentarios.
  *     responses:
  *       200:
- *         description: "{ survey, report: { overall, categories, companies, questions: [{ questionId, statement, type, category, average, count, dist, comments? }], byCompany: { groups, byQuestion } } }. Con companyId todo queda filtrado a esa empresa, comentarios incluidos; con menos de 3 respuestas no hay promedios ni comentarios."
+ *         description: "{ survey, report: { overall, categories, companies, departaments, commentsHidden, questions: [{ questionId, statement, type, category, average, count, dist, comments? }], byCompany: { groups, byQuestion }, byDepartament: { groups, byQuestion } } }. Los departamentos con menos de 5 respuestas van juntos en 'Otros departamentos'; con menos de 5 respuestas no hay promedios ni comentarios."
+ *       400:
+ *         description: Empresa y departamento a la vez, o un departamento que va dentro de "Otros departamentos"
  *       403:
  *         description: Rol no autorizado (solo admin y rrhh)
  *       404:
