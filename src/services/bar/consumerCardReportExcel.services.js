@@ -164,36 +164,40 @@ exports.generateConsumerCardReportExcel = async (yachtName, start, end, consumer
     const subtitle = `Yate ${yachtName} · ${periodo}`;
     const { wb, st } = createReport();
 
-    // Resumen por crucero para las propinas: solo lo vendido en consumer cards, sin IVA y sin cortesías.
+    // Resumen por crucero para las propinas: solo consumer cards (sin cortesías): sin IVA, IVA y total.
     const cruises = new Map();
     consumerCards.filter((card) => card.passenger?.cruise).forEach((card) => {
         const { cruise } = card.passenger;
         if (!cruises.has(cruise.code)) {
-            cruises.set(cruise.code, [cruise.code, cruise.name || '', cruise.startDate, cruise.endDate, cruise.barman || 'N/A', 0, 0]);
+            cruises.set(cruise.code, [cruise.code, cruise.name || '', cruise.startDate, cruise.endDate, cruise.barman || 'N/A', 0, 0, 0, 0]);
         }
         const row = cruises.get(cruise.code);
         row[5] += 1;
-        row[6] = Number((row[6] + breakdown(card.totalCount).subtotal).toFixed(2));
+        const money = breakdown(card.totalCount);
+        [money.subtotal, money.iva, money.total].forEach((value, i) => { row[6 + i] = Number((row[6 + i] + value).toFixed(2)); });
     });
     const summaryRows = [...cruises.values()].sort((a, b) => new Date(a[2]) - new Date(b[2]));
     const summary = newSheet(wb, st, {
         name: 'Resumen',
         title: 'Reporte de consumos del bar',
         subtitle,
-        widths: [30, 26, 13, 13, 26, 14, 18],
+        widths: [30, 26, 13, 13, 26, 14, 18, 16, 18],
         logo,
     });
     const next = writeKpis(summary, st, FIRST_ROW, [
         { label: 'Cruceros', value: summaryRows.length },
         { label: 'Consumer cards', value: sumOf(summaryRows, 5) },
         { label: 'Vendido sin IVA', value: sumOf(summaryRows, 6), kind: 'money' },
+        { label: 'IVA 15 %', value: sumOf(summaryRows, 7), kind: 'money' },
+        { label: 'Total con IVA', value: sumOf(summaryRows, 8), kind: 'money' },
     ]);
     writeTable(summary, st, next, [
         { title: 'Crucero', kind: 'mono' }, { title: 'Nombre' }, { title: 'Inicio', kind: 'day' }, { title: 'Fin', kind: 'day' },
         { title: 'Barman' }, { title: 'Consumer cards', kind: 'int' }, { title: 'Vendido sin IVA', kind: 'money' },
+        { title: 'IVA 15 %', kind: 'money' }, { title: 'Total con IVA', kind: 'money' },
     ], summaryRows, {
         emptyText: 'Sin consumos en el periodo',
-        totals: ['Total', null, null, null, null, 'sum', 'sum'],
+        totals: ['Total', null, null, null, null, 'sum', 'sum', 'sum', 'sum'],
     });
 
     writeBarSheets(wb, st, {
