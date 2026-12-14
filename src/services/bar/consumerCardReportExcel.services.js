@@ -13,13 +13,13 @@ const sumOf = (rows, index) => Number(rows.reduce((sum, row) => sum + Number(row
 const CONSUMER_COLS = [
     { title: 'Pasajero', kind: 'strong' }, { title: 'Identificación' }, { title: 'Tipo', kind: 'center' },
     { title: 'Inicio crucero', kind: 'day' }, { title: 'Fin crucero', kind: 'day' }, { title: 'Cabina', kind: 'center' },
-    { title: 'Tarjeta N°', kind: 'mono' }, { title: 'Subtotal', kind: 'money' }, { title: 'IVA 15 %', kind: 'money' },
-    { title: 'Total', kind: 'money' }, { title: 'Contado', kind: 'money' }, { title: 'Tarjeta', kind: 'money' },
+    { title: 'Tarjeta N°', kind: 'mono' }, { title: 'Contado', kind: 'money' }, { title: 'Tarjeta', kind: 'money' },
+    { title: 'Subtotal', kind: 'money' }, { title: 'IVA 15 %', kind: 'money' }, { title: 'Total', kind: 'money' },
     { title: 'Método de pago' }, { title: 'Recibo N°', kind: 'mono' },
     { title: 'Cuenta pagada', kind: 'yn' }, { title: 'Ítems', kind: 'int' },
 ];
 const CONSUMER_MONEY = [7, 8, 9, 10, 11];
-// El total con IVA va en Tarjeta si se pagó con tarjeta de crédito; efectivo y transferencia van en Contado.
+// El subtotal sin IVA va en Tarjeta si se pagó con tarjeta de crédito; efectivo y transferencia van en Contado.
 const CARD_PAYMENT = 'tc';
 const CORTECY_COLS = [
     { title: 'Tarjeta N°', kind: 'mono' }, { title: 'Subtotal', kind: 'money' }, { title: 'IVA 15 %', kind: 'money' },
@@ -34,8 +34,8 @@ const consumerRow = (card) => {
     return [
         passenger.name || 'N/A', passenger.identificationNumber || '', passenger.type || 'N/A',
         passenger.cruiseStartDate, passenger.cruiseEndDate, String(passenger.cabin ?? 'N/A'), card.numberCard || 'N/A',
+        card.paymentType === CARD_PAYMENT ? null : money.subtotal, card.paymentType === CARD_PAYMENT ? money.subtotal : null,
         money.subtotal, money.iva, money.total,
-        card.paymentType === CARD_PAYMENT ? null : money.total, card.paymentType === CARD_PAYMENT ? money.total : null,
         card.paymentType || 'N/A', card.receiptNumber || 'N/A',
         card.paidAccount ? 'Sí' : 'No', card.items?.length || 0,
     ];
@@ -75,6 +75,7 @@ function writeGrouped(ws, st, startRow, cols, moneyIdx, groups, toRow, emptyText
                 ws.cell(row, col - 1).string(label).style(st.label);
                 ws.cell(row, col, row, isBarman ? col + 1 : col, isBarman).string(String(value || 'N/A')).style(st.value);
             });
+        ws.row(row).setHeight(32); // alto para dos líneas: nombres de barman largos se envuelven sin cortarse
         const rows = cards.map(toRow);
         all.push(...rows);
         row = writeTable(ws, st, row + 2, cols, rows, {
@@ -107,9 +108,9 @@ function writeBarSheets(wb, st, { consumerCards, cortecyCards, subtitle, logo, f
     });
     let next = writeKpis(consumer, st, FIRST_ROW, [
         { label: 'Tarjetas', value: consumerRows.length },
-        { label: 'Subtotal', value: sumOf(consumerRows, 7), kind: 'money' },
-        { label: 'IVA 15 %', value: sumOf(consumerRows, 8), kind: 'money' },
-        { label: 'Total', value: sumOf(consumerRows, 9), kind: 'money' },
+        { label: 'Subtotal', value: sumOf(consumerRows, 9), kind: 'money' },
+        { label: 'IVA 15 %', value: sumOf(consumerRows, 10), kind: 'money' },
+        { label: 'Total', value: sumOf(consumerRows, 11), kind: 'money' },
     ]);
     if (grouped) {
         writeGrouped(consumer, st, next, CONSUMER_COLS, CONSUMER_MONEY,
