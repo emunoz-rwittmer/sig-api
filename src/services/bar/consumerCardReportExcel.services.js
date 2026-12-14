@@ -65,8 +65,10 @@ function writeGrouped(ws, st, startRow, cols, moneyIdx, groups, toRow, emptyText
         row = writeSection(ws, st, row, `Crucero: ${cruise.name || cruise.code}`, lastCol);
         [['Código', cruise.code], ['Fecha inicio', formatDay(cruise.startDate)], ['Fecha fin', formatDay(cruise.endDate)], ['Barman', cruise.barman]]
             .forEach(([label, value], i) => {
-                ws.cell(row, 2 * i + 1).string(label).style(st.label);
-                ws.cell(row, 2 * i + 2).string(String(value || 'N/A')).style(st.value);
+                const col = 2 * i + 2;
+                const isBarman = i === 3; // dos celdas unidas para que el nombre del barman se lea completo
+                ws.cell(row, col - 1).string(label).style(st.label);
+                ws.cell(row, col, row, isBarman ? col + 1 : col, isBarman).string(String(value || 'N/A')).style(st.value);
             });
         const rows = cards.map(toRow);
         all.push(...rows);
@@ -159,9 +161,43 @@ function writeBarSheets(wb, st, { consumerCards, cortecyCards, subtitle, logo, f
 
 exports.generateConsumerCardReportExcel = async (yachtName, start, end, consumerCards, cortecyCards, filePath, { logo } = {}) => {
     const periodo = isSet(start) && isSet(end) ? `Del ${formatDay(start)} al ${formatDay(end)}` : 'Todo el periodo';
+    const subtitle = `Yate ${yachtName} · ${periodo}`;
     const { wb, st } = createReport();
+
+    // Resumen por crucero para las propinas: solo lo vendido en consumer cards, sin IVA y sin cortesías.
+    const cruises = new Map();
+    consumerCards.filter((card) => card.passenger?.cruise).forEach((card) => {
+        const { cruise } = card.passenger;
+        if (!cruises.has(cruise.code)) {
+            cruises.set(cruise.code, [cruise.code, cruise.name || '', cruise.startDate, cruise.endDate, cruise.barman || 'N/A', 0, 0]);
+        }
+        const row = cruises.get(cruise.code);
+        row[5] += 1;
+        row[6] = Number((row[6] + breakdown(card.totalCount).subtotal).toFixed(2));
+    });
+    const summaryRows = [...cruises.values()].sort((a, b) => new Date(a[2]) - new Date(b[2]));
+    const summary = newSheet(wb, st, {
+        name: 'Resumen',
+        title: 'Reporte de consumos del bar',
+        subtitle,
+        widths: [30, 26, 13, 13, 26, 14, 18],
+        logo,
+    });
+    const next = writeKpis(summary, st, FIRST_ROW, [
+        { label: 'Cruceros', value: summaryRows.length },
+        { label: 'Consumer cards', value: sumOf(summaryRows, 5) },
+        { label: 'Vendido sin IVA', value: sumOf(summaryRows, 6), kind: 'money' },
+    ]);
+    writeTable(summary, st, next, [
+        { title: 'Crucero', kind: 'mono' }, { title: 'Nombre' }, { title: 'Inicio', kind: 'day' }, { title: 'Fin', kind: 'day' },
+        { title: 'Barman' }, { title: 'Consumer cards', kind: 'int' }, { title: 'Vendido sin IVA', kind: 'money' },
+    ], summaryRows, {
+        emptyText: 'Sin consumos en el periodo',
+        totals: ['Total', null, null, null, null, 'sum', 'sum'],
+    });
+
     writeBarSheets(wb, st, {
-        consumerCards, cortecyCards, subtitle: `Yate ${yachtName} · ${periodo}`, logo, footer: 'Reporte de consumos del bar', grouped: true,
+        consumerCards, cortecyCards, subtitle, logo, footer: 'Reporte de consumos del bar', grouped: true,
     });
     return saveWorkbook(wb, filePath);
 };
