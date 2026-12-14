@@ -14,10 +14,13 @@ const CONSUMER_COLS = [
     { title: 'Pasajero', kind: 'strong' }, { title: 'Identificación' }, { title: 'Tipo', kind: 'center' },
     { title: 'Inicio crucero', kind: 'day' }, { title: 'Fin crucero', kind: 'day' }, { title: 'Cabina', kind: 'center' },
     { title: 'Tarjeta N°', kind: 'mono' }, { title: 'Subtotal', kind: 'money' }, { title: 'IVA 15 %', kind: 'money' },
-    { title: 'Total', kind: 'money' }, { title: 'Método de pago' }, { title: 'Recibo N°', kind: 'mono' },
+    { title: 'Total', kind: 'money' }, { title: 'Contado', kind: 'money' }, { title: 'Tarjeta', kind: 'money' },
+    { title: 'Método de pago' }, { title: 'Recibo N°', kind: 'mono' },
     { title: 'Cuenta pagada', kind: 'yn' }, { title: 'Ítems', kind: 'int' },
 ];
-const CONSUMER_MONEY = [7, 8, 9];
+const CONSUMER_MONEY = [7, 8, 9, 10, 11];
+// El total con IVA va en Tarjeta si se pagó con tarjeta de crédito; efectivo y transferencia van en Contado.
+const CARD_PAYMENT = 'tc';
 const CORTECY_COLS = [
     { title: 'Tarjeta N°', kind: 'mono' }, { title: 'Subtotal', kind: 'money' }, { title: 'IVA 15 %', kind: 'money' },
     { title: 'Total', kind: 'money' }, { title: 'Observación' }, { title: 'Ítems', kind: 'int' },
@@ -31,7 +34,9 @@ const consumerRow = (card) => {
     return [
         passenger.name || 'N/A', passenger.identificationNumber || '', passenger.type || 'N/A',
         passenger.cruiseStartDate, passenger.cruiseEndDate, String(passenger.cabin ?? 'N/A'), card.numberCard || 'N/A',
-        money.subtotal, money.iva, money.total, card.paymentType || 'N/A', card.receiptNumber || 'N/A',
+        money.subtotal, money.iva, money.total,
+        card.paymentType === CARD_PAYMENT ? null : money.total, card.paymentType === CARD_PAYMENT ? money.total : null,
+        card.paymentType || 'N/A', card.receiptNumber || 'N/A',
         card.paidAccount ? 'Sí' : 'No', card.items?.length || 0,
     ];
 };
@@ -96,7 +101,7 @@ function writeBarSheets(wb, st, { consumerCards, cortecyCards, subtitle, logo, f
         name: 'Consumer cards',
         title: 'Consumer cards',
         subtitle,
-        widths: [32, 16, 12, 13, 13, 12, 13, 12, 11, 12, 16, 14, 12, 8],
+        widths: [32, 16, 12, 13, 13, 12, 13, 12, 11, 12, 12, 12, 16, 14, 12, 8],
         logo,
         footer,
     });
