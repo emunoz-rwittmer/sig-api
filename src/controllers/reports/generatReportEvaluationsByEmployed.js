@@ -24,7 +24,7 @@ const generatReportEvaluationsByEmployed = async (req, res, next) => {
             title: 'Reporte de desempeño por colaborador',
             subtitle: `${evaluado} · ${crew?.staff_position?.name || 'Sin cargo'}`,
             meta: `Periodo ${periodo} · Generado el ${stamp()}`,
-            widths: [30, 22, 30, 16, 14],
+            widths: [30, 22, 30, 30, 16, 14],
             footer: `Desempeño de ${evaluado}`,
         });
         const next = writeKpis(ws, st, FIRST_ROW, [
@@ -32,11 +32,12 @@ const generatReportEvaluationsByEmployed = async (req, res, next) => {
             { label: 'Puntuación promedio', value: Number.isFinite(average) ? average : '—', kind: 'score' },
         ]);
         writeTable(ws, st, next, [
-            { title: 'Fecha', kind: 'date' }, { title: 'Yate' }, { title: 'Evaluador' },
+            { title: 'Fecha', kind: 'date' }, { title: 'Yate' }, { title: 'Evaluado' }, { title: 'Evaluador' },
             { title: 'Estado', kind: 'center' }, { title: 'Calificación', kind: 'score' },
         ], reviews.map((evaluation) => [
             evaluation.createdAt,
             evaluation.header_yacht?.name || 'Sin asignar',
+            evaluado || 'Sin asignar',
             fullName(evaluation.header_evaluator),
             evaluation.state?.state || 'Sin asignar',
             evaluation.promedio,

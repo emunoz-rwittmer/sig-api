@@ -44,13 +44,14 @@ const thin = { style: 'thin', color: COLORS.border };
 const BORDER = { left: thin, right: thin, top: thin, bottom: thin };
 const solid = (color) => ({ type: 'pattern', patternType: 'solid', fgColor: color });
 
-// El producto va primero: la columna A es la del logo y queda ancha.
+// Orden original; la columna A (N°) queda ancha porque es la del logo.
 const DETAIL_COLUMNS = [
-    { title: 'Producto', width: 38 },
-    { title: 'SKU', width: 16 },
+    { title: 'N°', width: 7 },
     { title: 'Fecha', width: 12 },
     { title: 'Hora', width: 8 },
     { title: 'Movimiento', width: 17 },
+    { title: 'Producto', width: 38 },
+    { title: 'SKU', width: 16 },
     { title: 'Cantidad', width: 12 },
     { title: 'Unidad', width: 10 },
     { title: 'Bodega origen', width: 26 },
@@ -241,23 +242,24 @@ function writeDetailSheet(wb, st, styles, { rows, generatedAt, period }) {
     rows.forEach((item, index) => {
         const row = headerRow + 1 + index;
         const style = rowStyle(styles, index);
-        ws.cell(row, 1).string(item.product?.name ?? 'Sin producto').style(style).style(styles.bold);
-        ws.cell(row, 2).string(item.product?.sku ?? '').style(style).style(styles.mono);
-        ws.cell(row, 3).string(formatReportDate(item.createdAt)).style(style).style(styles.center);
-        ws.cell(row, 4).string(formatReportTime(item.createdAt)).style(style).style(styles.center);
-        ws.cell(row, 5).string(getMovementLabel(item.movement)).style(style).style(styles.movement[item.movement]);
-        ws.cell(row, 6).number(item.quantity).style(style).style(styles.qty);
-        ws.cell(row, 7).string(item.product?.unit ?? '').style(style).style(styles.center);
-        ws.cell(row, 8).string(item.warehouseFrom?.name ?? '—').style(style);
-        ws.cell(row, 9).string(item.warehouseTo?.name ?? '—').style(style);
-        ws.cell(row, 10).string(item.responsible?.fullName || 'Sin registrar').style(style);
-        ws.cell(row, 11).string(item.register?.counter ?? '').style(style).style(styles.mono);
-        ws.cell(row, 12).string(item.referenceId ?? [item.reason, item.note].filter(Boolean).join(' · ')).style(style).style(styles.mono);
+        ws.cell(row, 1).number(index + 1).style(style).style(styles.center);
+        ws.cell(row, 2).string(formatReportDate(item.createdAt)).style(style).style(styles.center);
+        ws.cell(row, 3).string(formatReportTime(item.createdAt)).style(style).style(styles.center);
+        ws.cell(row, 4).string(getMovementLabel(item.movement)).style(style).style(styles.movement[item.movement]);
+        ws.cell(row, 5).string(item.product?.name ?? 'Sin producto').style(style).style(styles.bold);
+        ws.cell(row, 6).string(item.product?.sku ?? '').style(style).style(styles.mono);
+        ws.cell(row, 7).number(item.quantity).style(style).style(styles.qty);
+        ws.cell(row, 8).string(item.product?.unit ?? '').style(style).style(styles.center);
+        ws.cell(row, 9).string(item.warehouseFrom?.name ?? '—').style(style);
+        ws.cell(row, 10).string(item.warehouseTo?.name ?? '—').style(style);
+        ws.cell(row, 11).string(item.responsible?.fullName || 'Sin registrar').style(style);
+        ws.cell(row, 12).string(item.register?.counter ?? '').style(style).style(styles.mono);
+        ws.cell(row, 13).string(item.referenceId ?? [item.reason, item.note].filter(Boolean).join(' · ')).style(style).style(styles.mono);
     });
 
     const totalRow = headerRow + rows.length + 1;
-    ws.cell(totalRow, 1, totalRow, 5, true).string(`Total: ${rows.length} transacciones`).style(styles.total);
-    for (let column = 6; column <= lastColumn; column += 1) ws.cell(totalRow, column).style(styles.total);
+    ws.cell(totalRow, 1, totalRow, 6, true).string(`Total: ${rows.length} transacciones`).style(styles.total);
+    for (let column = 7; column <= lastColumn; column += 1) ws.cell(totalRow, column).style(styles.total);
 
     ws.row(headerRow).freeze();
     if (rows.length) ws.row(headerRow).filter({ firstColumn: 1, lastColumn });

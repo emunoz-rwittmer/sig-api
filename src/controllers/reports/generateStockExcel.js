@@ -24,7 +24,7 @@ const generateStockExcel = async (req, res, next) => {
             const observation = getObservation(quantity, min, max);
             return {
                 tone: observation.tone,
-                values: [item.sku || '', item.name || 'Sin producto', quantity, min, max,
+                values: [item.sku || '', item.name || 'Sin producto', quantity, max, min,
                     Number(item.totalIncome || 0), Number(item.totalOutcome || 0), observation.text],
             };
         });
@@ -47,7 +47,7 @@ const generateStockExcel = async (req, res, next) => {
         ]);
         writeTable(ws, st, next, [
             { title: 'SKU', kind: 'mono' }, { title: 'Producto', kind: 'strong' }, { title: 'Stock', kind: 'number' },
-            { title: 'Stock mínimo', kind: 'number' }, { title: 'Stock máximo', kind: 'number' },
+            { title: 'Stock máximo', kind: 'number' }, { title: 'Stock mínimo', kind: 'number' },
             { title: 'Entradas', kind: 'number' }, { title: 'Salidas', kind: 'number' },
             { title: 'Observación', kind: 'center', tone: (value) => toneByText[value] },
         ], rows.map((row) => row.values), { emptyText: 'La bodega no tiene productos' });

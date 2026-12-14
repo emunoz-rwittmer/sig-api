@@ -37,7 +37,7 @@ const generateTransactionsExcel = async (req, res, next) => {
             name: 'Transacciones',
             title: 'Transacciones del producto',
             subtitle: `${result.product?.name || 'Producto'} · Bodega ${result.warehouse?.name || '—'} · ${result.company?.name || 'Sin empresa'}`,
-            widths: [30, 14, 16, 26, 26, 12, 32],
+            widths: [30, 28, 16, 26, 12],
             logo: result.company?.logo,
             footer: `Transacciones de ${result.product?.name || 'producto'}`,
         });
@@ -48,17 +48,15 @@ const generateTransactionsExcel = async (req, res, next) => {
             { label: 'Stock máximo', value: Number(result.max), kind: 'number' },
         ]);
         writeTable(ws, st, next, [
-            { title: 'Responsable' }, { title: 'Fecha', kind: 'datetime' },
-            { title: 'Movimiento', kind: 'center', tone: (value) => TONE_BY_LABEL[value] },
-            { title: 'Bodega origen' }, { title: 'Bodega destino' }, { title: 'Cantidad', kind: 'number' }, { title: 'Motivo' },
+            { title: 'Fecha', kind: 'datetime' }, { title: 'Responsable' },
+            { title: 'Tipo', kind: 'center', tone: (value) => TONE_BY_LABEL[value] },
+            { title: 'Bodega destino' }, { title: 'Cantidad', kind: 'number' },
         ], transactions.map((item, i) => [
-            [item.responsible?.firstName, item.responsible?.lastName].filter(Boolean).join(' ') || 'Sin registrar',
             item.createdAt,
+            [item.responsible?.firstName, item.responsible?.lastName].filter(Boolean).join(' ') || 'Sin registrar',
             movements[i],
-            item.warehouseFrom?.name || '—',
             item.warehouseTo?.name || '—',
             item.quantity,
-            [item.reason, item.note].filter(Boolean).join(' · '),
         ]), { emptyText: 'El producto no tiene transacciones' });
 
         const name = String(result.product?.name || 'producto').replace(/[^\w-]+/g, '_');
