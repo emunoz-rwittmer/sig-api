@@ -5,6 +5,7 @@ const Positions = require('../../models/catalogs/positions.models');
 const StaffDocumentation = require('../../models/catalogs/staffDocumentation.models');
 const Documentation = require('../../models/catalogs/documentation.models');
 const BonusIncident = require('../../models/reports/bonusIncident.models');
+const StaffDocumentationHistory = require('../../models/catalogs/staffDocumentationHistory.models');
 
 // Reglas del bono (ver "reglas para el bono.xlsx"). La nota mínima y el 100 %
 // de documentos las definió RRHH; los pesos salen del Excel.
@@ -20,6 +21,26 @@ const CRITERIA = {
 };
 // Documentos "al día": vigentes o por vencer (aún no vencidos).
 const DOC_OK = ['valid', 'expiring'];
+
+// Estado del documento al cierre del periodo (o hoy, si el periodo sigue en curso):
+// un documento que vence en septiembre estaba al día en el 1er semestre y vencido en el 2do.
+// Con historial se usa la versión que estaba cargada a esa fecha (la última subida hasta
+// entonces); si todas se subieron después, la más antigua conocida. Sin archivo (pending)
+// o sin fecha de vencimiento se usa el estado guardado de esa versión.
+function versionAt(doc, history, ref) {
+    const versions = [...history, doc].map((v) => ({ v, up: v.uploadedAt ? new Date(v.uploadedAt) : null }));
+    versions.sort((a, b) => (a.up?.getTime() ?? -Infinity) - (b.up?.getTime() ?? -Infinity));
+    const before = versions.filter((x) => !x.up || x.up <= ref);
+    return (before.length ? before[before.length - 1] : versions[0]).v;
+}
+
+function docStatusAt(doc, refDate, history = []) {
+    const ref = new Date(refDate.getFullYear(), refDate.getMonth(), refDate.getDate(), 23, 59, 59, 999);
+    const v = history.length ? versionAt(doc, history, ref) : doc;
+    if (!v.file || !v.expiryDate || v.status === 'pending') return v.status;
+    const day = new Date(refDate.getFullYear(), refDate.getMonth(), refDate.getDate());
+    return new Date(v.expiryDate) < day ? 'expired' : 'valid';
+}
 
 const norm = (s) => (s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
 
@@ -57,8 +78,11 @@ const isoDate = (d) => (d ? new Date(d).toISOString().slice(0, 10) : null);
 
 // Función pura: todo el cálculo, sin tocar BD (probada en bonoDesempeno.test.js).
 // `withDetail` agrega las respuestas por pregunta (solo las usa el Excel).
-function buildCumplimiento({ rows, staff, docs, incidents, anio, semestre, withDetail = false }) {
+function buildCumplimiento({ rows, staff, docs, docHistory = [], incidents, anio, semestre, withDetail = false, hoy = new Date() }) {
     const { start, end, m0, nq } = semesterBounds(anio, semestre);
+    const docsRef = end < hoy ? end : hoy;
+    const historyByDoc = new Map();
+    docHistory.forEach((h) => historyByDoc.set(h.staffDocumentationId, [...(historyByDoc.get(h.staffDocumentationId) || []), h]));
     const byName = new Map(staff.map((s) => [norm(`${s.firstName} ${s.lastName}`), s]));
     const quarters = Array.from({ length: nq }, (_, i) => {
         const q0 = m0 + i * 3;
@@ -144,7 +168,7 @@ function buildCumplimiento({ rows, staff, docs, incidents, anio, semestre, withD
             const nota = round2(avg(trimestres.map((t) => t.valor).filter((v) => v !== null)));
             const sinDatos = criterios.filter((c) => !CRITERIA[c.key].informativo && c.valor === null).map((c) => c.label);
 
-            const myDocs = docs.filter((d) => d.staffId === s.id);
+            const myDocs = docs.filter((d) => d.staffId === s.id).map((d) => ({ ...(d.get ? d.get({ plain: true }) : d), status: docStatusAt(d, docsRef, historyByDoc.get(d.id) || []) }));
             const okDocs = myDocs.filter((d) => DOC_OK.includes(d.status)).length;
             const docsPct = myDocs.length ? Math.round((okDocs / myDocs.length) * 100) : 100;
             const myIncidents = incidents.filter((i) => i.staffId === s.id);
@@ -179,7 +203,7 @@ function buildCumplimiento({ rows, staff, docs, incidents, anio, semestre, withD
                 criterios, trimestres, nota,
                 cumplimiento: { ...cumpl, porcentaje: cumplPct },
                 documentos: {
-                    total: myDocs.length, alDia: okDocs, porcentaje: docsPct,
+                    total: myDocs.length, alDia: okDocs, porcentaje: docsPct, corte: isoDate(docsRef),
                     pendientes: myDocs.filter((d) => !DOC_OK.includes(d.status)).map((d) => ({ nombre: d.document?.name, estado: d.status })),
                 },
                 incidencias: myIncidents.map((i) => ({ id: i.id, kind: i.kind, date: i.date, description: i.description, createdBy: i.createdBy ?? null })),
@@ -208,8 +232,11 @@ async function getCumplimiento({ anio, semestre, withDetail = false } = {}) {
         where: { staffId: { [Op.in]: staff.map((s) => s.id) } },
         include: [{ model: Documentation, as: 'document', attributes: ['name', 'required'], where: { required: true } }],
     });
+    const docHistory = docs.length
+        ? await StaffDocumentationHistory.findAll({ where: { staffDocumentationId: { [Op.in]: docs.map((d) => d.id) } } })
+        : [];
     const incidents = await BonusIncident.findAll({ where: { date: { [Op.between]: [start, end] } } });
-    return buildCumplimiento({ rows, staff, docs, incidents, anio: year, semestre: sem, withDetail });
+    return buildCumplimiento({ rows, staff, docs, docHistory, incidents, anio: year, semestre: sem, withDetail });
 }
 
 const createIncident = ({ staffId, kind, date, description, createdBy }) => BonusIncident.create({ staffId, kind, date, description, createdBy });
