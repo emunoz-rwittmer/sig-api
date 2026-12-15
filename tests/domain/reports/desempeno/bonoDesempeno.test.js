@@ -94,6 +94,19 @@ describe('buildCumplimiento', () => {
         expect(s2.apto).toBe(false);
     });
 
+    it('con historial usa la versión cargada al cierre: vencida y renovada después del cierre no cumple', () => {
+        const docs = [{ id: 7, staffId: 1, status: 'valid', file: 'nuevo.pdf', expiryDate: '2027-10-01', uploadedAt: '2026-10-10', document: { name: 'Licencia' } }];
+        const docHistory = [{ staffDocumentationId: 7, status: 'valid', file: 'viejo.pdf', expiryDate: '2026-09-15', uploadedAt: '2025-09-01' }];
+        const s2 = { ...base, semestre: 2, rows: [...allCap(6, '5'), ...allCap(7, '5')], staff: [cap], docs, docHistory };
+        // A fin de septiembre estaba cargada la versión vieja, ya vencida.
+        expect(buildCumplimiento({ ...s2, hoy: new Date(2026, 8, 30) }).personas[0].documentos.porcentaje).toBe(0);
+        // Al cierre del semestre ya estaba la renovación.
+        expect(buildCumplimiento({ ...s2, hoy: new Date(2027, 0, 5) }).personas[0].documentos.porcentaje).toBe(100);
+        // 1er semestre: la versión vieja seguía vigente al 30/06.
+        const s1 = buildCumplimiento({ ...base, rows: [...allCap(0, '5'), ...allCap(4, '5')], staff: [cap], docs, docHistory, hoy: new Date(2026, 11, 15) });
+        expect(s1.personas[0].documentos.porcentaje).toBe(100);
+    });
+
     it('hotelería es informativa: sin datos no bloquea y no pondera, pero sus notas se conservan', () => {
         const rows = [
             row('Evaluación desempeño - Timoneles/Marineros', 'Luis Sol', 0, '5'), row('Evaluación desempeño - Timoneles/Marineros', 'Luis Sol', 4, '5'),

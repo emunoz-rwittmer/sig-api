@@ -10,6 +10,7 @@ const { Op } = require("sequelize");
 const Regulation = require('../../models/rrhh/regulation.models');
 const StaffReadRegulation = require('../../models/rrhh/readRegulation.models');
 const StaffDocumentation = require('../../models/catalogs/staffDocumentation.models');
+const StaffDocumentationHistory = require('../../models/catalogs/staffDocumentationHistory.models');
 const Documentation = require('../../models/catalogs/documentation.models');
 const Yacht = require('../../models/catalogs/yacht.models');
 const ShipmentDates = require('../../models/operations/surveys/shipmentDates.models');
@@ -711,6 +712,22 @@ class Staffervice {
     static async uploadStaffDocumentation(document) {
         const transaction = await db.transaction();
         try {
+            // Antes de sobrescribir se guarda la versión anterior (si tenía archivo) en el historial.
+            const previous = await StaffDocumentation.findByPk(document.id, { transaction });
+            if (previous?.file) {
+                await StaffDocumentationHistory.create({
+                    staffDocumentationId: previous.id,
+                    staffId: previous.staffId,
+                    documentId: previous.documentId,
+                    status: previous.status,
+                    file: previous.file,
+                    fileName: previous.fileName,
+                    expiryDate: previous.expiryDate,
+                    uploadedAt: previous.uploadedAt,
+                    replacedAt: new Date(),
+                }, { transaction });
+            }
+
             await StaffDocumentation.update(
                 {
                     file: document.file,

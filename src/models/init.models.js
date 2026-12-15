@@ -70,6 +70,7 @@ const ProductConfiguration = require('./operations/inventory/productConfiguratio
 const RequestItems = require('./operations/yachtRequest/requestItems.models');
 const StaffDocumentation = require('./catalogs/staffDocumentation.models');
 require('./reports/bonusIncident.models');
+require('./catalogs/staffDocumentationHistory.models');
 const Documentation = require('./catalogs/documentation.models');
 const StockHistory = require('./operations/inventory/stockHistory.models');
 const Cruise = require('./bar/cruises.models');
