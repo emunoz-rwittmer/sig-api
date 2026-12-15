@@ -82,6 +82,18 @@ describe('buildCumplimiento', () => {
         expect(p.razones).toHaveLength(2);
     });
 
+    it('los documentos se evalúan al cierre del periodo: vence en septiembre = cumple en el 1er semestre, no en el 2do', () => {
+        const docs = [{ staffId: 1, status: 'expired', file: 'x.pdf', expiryDate: '2026-09-15', document: { name: 'Licencia' } }];
+        const hoy = new Date(2026, 11, 15);
+        const s1 = buildCumplimiento({ ...base, rows: [...allCap(0, '5'), ...allCap(4, '5')], staff: [cap], docs, hoy }).personas[0];
+        expect(s1.documentos.porcentaje).toBe(100);
+        expect(s1.apto).toBe(true);
+        const s2 = buildCumplimiento({ ...base, semestre: 2, rows: [...allCap(6, '5'), ...allCap(9, '5')], staff: [cap], docs, hoy }).personas[0];
+        expect(s2.documentos.porcentaje).toBe(0);
+        expect(s2.documentos.pendientes).toEqual([{ nombre: 'Licencia', estado: 'expired' }]);
+        expect(s2.apto).toBe(false);
+    });
+
     it('hotelería es informativa: sin datos no bloquea y no pondera, pero sus notas se conservan', () => {
         const rows = [
             row('Evaluación desempeño - Timoneles/Marineros', 'Luis Sol', 0, '5'), row('Evaluación desempeño - Timoneles/Marineros', 'Luis Sol', 4, '5'),

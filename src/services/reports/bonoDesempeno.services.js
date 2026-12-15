@@ -21,6 +21,16 @@ const CRITERIA = {
 // Documentos "al día": vigentes o por vencer (aún no vencidos).
 const DOC_OK = ['valid', 'expiring'];
 
+// Estado del documento al cierre del periodo (o hoy, si el periodo sigue en curso):
+// un documento que vence en septiembre estaba al día en el 1er semestre y vencido en el 2do.
+// Sin archivo (pending) o sin fecha de vencimiento se usa el estado guardado.
+function docStatusAt(doc, refDate) {
+    if (!doc.file || !doc.expiryDate || doc.status === 'pending') return doc.status;
+    const exp = new Date(doc.expiryDate);
+    const ref = new Date(refDate.getFullYear(), refDate.getMonth(), refDate.getDate());
+    return exp < ref ? 'expired' : 'valid';
+}
+
 const norm = (s) => (s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
 
 // Criterio de un formulario por su nombre (los `type` legados vienen null).
@@ -57,8 +67,9 @@ const isoDate = (d) => (d ? new Date(d).toISOString().slice(0, 10) : null);
 
 // Función pura: todo el cálculo, sin tocar BD (probada en bonoDesempeno.test.js).
 // `withDetail` agrega las respuestas por pregunta (solo las usa el Excel).
-function buildCumplimiento({ rows, staff, docs, incidents, anio, semestre, withDetail = false }) {
+function buildCumplimiento({ rows, staff, docs, incidents, anio, semestre, withDetail = false, hoy = new Date() }) {
     const { start, end, m0, nq } = semesterBounds(anio, semestre);
+    const docsRef = end < hoy ? end : hoy;
     const byName = new Map(staff.map((s) => [norm(`${s.firstName} ${s.lastName}`), s]));
     const quarters = Array.from({ length: nq }, (_, i) => {
         const q0 = m0 + i * 3;
@@ -144,7 +155,7 @@ function buildCumplimiento({ rows, staff, docs, incidents, anio, semestre, withD
             const nota = round2(avg(trimestres.map((t) => t.valor).filter((v) => v !== null)));
             const sinDatos = criterios.filter((c) => !CRITERIA[c.key].informativo && c.valor === null).map((c) => c.label);
 
-            const myDocs = docs.filter((d) => d.staffId === s.id);
+            const myDocs = docs.filter((d) => d.staffId === s.id).map((d) => ({ ...(d.get ? d.get({ plain: true }) : d), status: docStatusAt(d, docsRef) }));
             const okDocs = myDocs.filter((d) => DOC_OK.includes(d.status)).length;
             const docsPct = myDocs.length ? Math.round((okDocs / myDocs.length) * 100) : 100;
             const myIncidents = incidents.filter((i) => i.staffId === s.id);
@@ -179,7 +190,7 @@ function buildCumplimiento({ rows, staff, docs, incidents, anio, semestre, withD
                 criterios, trimestres, nota,
                 cumplimiento: { ...cumpl, porcentaje: cumplPct },
                 documentos: {
-                    total: myDocs.length, alDia: okDocs, porcentaje: docsPct,
+                    total: myDocs.length, alDia: okDocs, porcentaje: docsPct, corte: isoDate(docsRef),
                     pendientes: myDocs.filter((d) => !DOC_OK.includes(d.status)).map((d) => ({ nombre: d.document?.name, estado: d.status })),
                 },
                 incidencias: myIncidents.map((i) => ({ id: i.id, kind: i.kind, date: i.date, description: i.description, createdBy: i.createdBy ?? null })),
