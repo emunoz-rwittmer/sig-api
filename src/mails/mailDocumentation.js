@@ -2,61 +2,31 @@ require('dotenv').config();
 const moment = require('moment');
 const { mailLayout } = require('./mailLayout');
 
-const STAGE_LABELS = {
-  '30': 'está por caducar',
-  '7': 'está por caducar de forma urgente',
-  expired: 'ya caducó',
+// Frase según la etapa del aviso (90 días, 30 días o el día que vence).
+const describeStage = (stage, expiryDate, now = moment()) => {
+  const daysLeft = moment(expiryDate).startOf('day').diff(moment(now).startOf('day'), 'days');
+
+  if (stage === 'expired') return daysLeft === 0 ? 'vence hoy' : 'ya caducó';
+  return `caduca en ${daysLeft} ${daysLeft === 1 ? 'día' : 'días'}`;
 };
 
 class MailDocumentation {
-  static htmlStaffDocumentExpiring(staff, document, stage, expiryDate) {
+  static htmlStaffDocumentExpiring(staff, document, stage, expiryDate, yachts = []) {
     const formattedDate = moment(expiryDate).format('DD/MM/YYYY');
+    const yachtNames = yachts.map((yacht) => yacht.name).filter(Boolean).join(', ');
     const bodyHtml = `
               <p>Hola, <strong>${staff.firstName} ${staff.lastName}</strong>.</p>
               <div class="body-container">
-                <p>Tu documento <span class="highlight">${document.name}</span> ${STAGE_LABELS[stage]}.</p>
+                <p>Tu documento <span class="highlight">${document.name}</span> ${describeStage(stage, expiryDate)}.</p>
                 <p>Fecha de caducidad: <strong>${formattedDate}</strong></p>
+                ${yachtNames ? `<p>Barco: <strong>${yachtNames}</strong></p>` : ''}
                 <p>Por favor gestiona la renovación y actualiza el documento en el sistema lo antes posible.</p>
               </div>
             `;
     return mailLayout({
-      title: 'Documento por gestionar',
+      title: stage === 'expired' ? 'Documento vencido' : 'Documento por caducar',
       bodyHtml,
       button: { text: 'Iniciar sesión', href: process.env.URL_STAFFS }
-    });
-  }
-
-  static htmlRRHHDocumentExpiringDigest(items, yacht) {
-    const rows = items.map(({ staff, document, stage, expiryDate }) => `
-              <tr>
-                <td>${staff.firstName} ${staff.lastName}</td>
-                <td>${document.name}</td>
-                <td>${STAGE_LABELS[stage]}</td>
-                <td>${moment(expiryDate).format('DD/MM/YYYY')}</td>
-              </tr>
-            `).join('');
-
-    const bodyHtml = `
-              <p>Hola,</p>
-              <p>Los siguientes documentos de la tripulación de <strong>${yacht.name}</strong> requieren gestión de renovación:</p>
-              <table style="width:100%; border-collapse: collapse;" border="1" cellpadding="6">
-                <thead>
-                  <tr>
-                    <th>Staff</th>
-                    <th>Documento</th>
-                    <th>Estado</th>
-                    <th>Caducidad</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  ${rows}
-                </tbody>
-              </table>
-            `;
-    return mailLayout({
-      title: 'Documentos de staff por caducar',
-      bodyHtml,
-      button: { text: 'Iniciar sesión', href: process.env.URL }
     });
   }
 }

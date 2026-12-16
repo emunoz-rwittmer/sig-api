@@ -15,7 +15,7 @@ const Form = require('../models/operations/surveys/form.models');
 const { Op } = require("sequelize");
 const db = require('../utils/database');
 
-const { sendEmailEvaluationCrew, sendEmailCommentCard, sendEmailStaffDocumentExpiring, sendEmailRRHHDocumentExpiringDigest } = require('../mails/mailer');
+const { sendEmailEvaluationCrew, sendEmailCommentCard, sendEmailStaffDocumentExpiring } = require('../mails/mailer');
 const StaffDocumentation = require('../models/catalogs/staffDocumentation.models');
 const Documentation = require('../models/catalogs/documentation.models');
 const Yacht = require('../models/catalogs/yacht.models');
@@ -551,14 +551,22 @@ const sendWeeklyEvaluationCrewNow = async (companyIds) => {
     return result;
 };
 
+// Avisos de caducidad: 90 días antes, 30 días antes y el día que vence.
+// Si el cron no corrió o el archivo se subió tarde, se avisa la etapa en la que
+// esté el documento (p. ej. subido con 10 días restantes => solo "30" y "expired").
 function computeExpiryStage(expiryDate, now) {
     const daysLeft = moment(expiryDate).startOf('day').diff(moment(now).startOf('day'), 'days');
 
-    if (daysLeft < 0) return 'expired';
-    if (daysLeft <= 7) return '7';
+    if (daysLeft <= 0) return 'expired';
     if (daysLeft <= 30) return '30';
+    if (daysLeft <= 90) return '90';
     return null;
 }
+
+// Solo se avisa cuando el documento avanza de etapa. '7' es la etapa urgente del
+// esquema anterior: equivale a '30' para no reenviar ese aviso.
+const STAGE_RANK = { '90': 1, '30': 2, '7': 2, expired: 3 };
+const stageRank = (stage) => STAGE_RANK[stage] || 0;
 
 const EXPIRING_THRESHOLD_DAYS = 30;
 
@@ -630,53 +638,30 @@ const checkExpiringStaffDocuments = async () => {
             ]
         });
 
-        const digestItemsByYacht = new Map();
         let notifiedDocuments = 0;
 
         for (const record of records) {
             const stage = computeExpiryStage(record.expiryDate, now);
-            if (!stage || stage === record.notifiedStage) continue;
+            if (!stage || stageRank(stage) <= stageRank(record.notifiedStage)) continue;
 
             const { staff, document } = record;
+            const yachts = (staff.companies || [])
+                .map((staffCompany) => staffCompany.company?.yacht)
+                .filter((yacht) => yacht?.email);
 
-            // Un fallo en un registro no debe cortar el ciclo ni dejar sin resumen
-            // a los demás: si no se envió, no se marca y se reintenta mañana.
+            // Un fallo en un registro no debe cortar el ciclo: si el correo no
+            // salió, no se marca y se reintenta mañana.
             try {
-                await sendEmailStaffDocumentExpiring(staff, document, stage, record.expiryDate);
+                await sendEmailStaffDocumentExpiring(staff, document, stage, record.expiryDate, yachts);
                 await record.update({ notifiedStage: stage, notifiedAt: now.toDate() });
             } catch (error) {
                 console.error(`Error notificando documento de staff (staff_documentation ${record.id}):`, error);
                 continue;
             }
             notifiedDocuments += 1;
-
-            for (const staffCompany of staff.companies || []) {
-                const yacht = staffCompany.company?.yacht;
-                if (!yacht?.id || !yacht.email) continue;
-
-                if (!digestItemsByYacht.has(yacht.id)) {
-                    digestItemsByYacht.set(yacht.id, { yacht, items: [] });
-                }
-
-                digestItemsByYacht.get(yacht.id).items.push({
-                    staff,
-                    document,
-                    stage,
-                    expiryDate: record.expiryDate
-                });
-            }
-        }
-
-        for (const { yacht, items } of digestItemsByYacht.values()) {
-            try {
-                await sendEmailRRHHDocumentExpiringDigest(items, yacht);
-            } catch (error) {
-                console.error(`Error enviando resumen de documentos al yate ${yacht.id}:`, error);
-            }
         }
 
         console.log(`Documentos de staff notificados por caducidad: ${notifiedDocuments}`);
-        console.log(`Yates notificados por documentos pendientes: ${digestItemsByYacht.size}`);
     } catch (error) {
         console.error('Error ejecutando cron job de documentos por caducar:', error);
     }

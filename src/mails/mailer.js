@@ -259,25 +259,32 @@ const sendEmailConfirmacion = (dataMail) => {
     });
 }
 
-const sendEmailStaffDocumentExpiring = (staff, document, stage, expiryDate) => {
-    const html = MailsDocumentation.htmlStaffDocumentExpiring(staff, document, stage, expiryDate);
-    return sendMail({
-        to: staff.email,
-        from: FROM_EMAIL,
-        subject: stage === 'expired'
-            ? `Documento vencido: ${document.name}`
-            : `Documento por caducar: ${document.name}`,
-        html,
+// Un solo correo por documento: tripulante, barco(s), Mirian y Belén.
+// SendGrid rechaza direcciones repetidas entre to/cc, por eso se deduplican.
+const buildDocumentExpiringRecipients = (staff, yachts = []) => {
+    const seen = new Set();
+    const unique = (emails) => emails.filter((email) => {
+        const key = email?.trim().toLowerCase();
+        if (!key || seen.has(key)) return false;
+        seen.add(key);
+        return true;
     });
+
+    const to = unique([staff.email || RECIPIENTS.belen]);
+    const cc = unique([...yachts.map((yacht) => yacht.email), RECIPIENTS.mirian, RECIPIENTS.belen]);
+    return { to, cc };
 }
 
-const sendEmailRRHHDocumentExpiringDigest = (items, yacht) => {
-    const html = MailsDocumentation.htmlRRHHDocumentExpiringDigest(items, yacht);
-    return sendMail({
-        to: RECIPIENTS.belen,
-        cc: [RECIPIENTS.mirian, RECIPIENTS.edison, yacht.email],
+// Devuelve la promesa de SendGrid sin tragar el error: si falla, el cron no marca el aviso como enviado.
+const sendEmailStaffDocumentExpiring = (staff, document, stage, expiryDate, yachts = []) => {
+    const html = MailsDocumentation.htmlStaffDocumentExpiring(staff, document, stage, expiryDate, yachts);
+    const fullName = `${staff.firstName} ${staff.lastName}`;
+    return sgMail.send({
+        ...buildDocumentExpiringRecipients(staff, yachts),
         from: FROM_EMAIL,
-        subject: `Documentos de staff por caducar / vencidos - ${yacht.name}`,
+        subject: stage === 'expired'
+            ? `Documento vencido: ${document.name} - ${fullName}`
+            : `Documento por caducar: ${document.name} - ${fullName}`,
         html,
     });
 }
@@ -332,6 +339,6 @@ module.exports = {
     sendEmailConfirmacion,
     sendEmailGuiaRemisionCreada,
     sendEmailStaffDocumentExpiring,
-    sendEmailRRHHDocumentExpiringDigest,
+    buildDocumentExpiringRecipients,
     sendEmailMaintenanceAlerts
 };
