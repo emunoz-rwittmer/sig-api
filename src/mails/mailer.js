@@ -22,6 +22,7 @@ const RECIPIENTS = {
     marjuri: 'marjuri@rwittmer.com',
     rosa: 'rosa@tiptoptravel.ec',
     javier: 'javier@tiptoptravel.ec',
+    lorena: 'lorena@tiptoptravel.ec',
     charles: 'charles@rwittmer.com',
     bryan: 'garciapomader28@gmail.com',
 };
@@ -217,9 +218,11 @@ const sendDispatchEmail = (action, content) => {
 
 // formatId -> constructor de la lista de CC. Agregar un nuevo formato con CC
 // especial solo requiere añadir una entrada aquí, sin tocar sendEmailNuevaSolicitud.
+const TICKET_CC = () => [RECIPIENTS.javier, RECIPIENTS.mirian, RECIPIENTS.marjuri, RECIPIENTS.rosa, RECIPIENTS.lorena];
+
 const FORMAT_CC_MAP = {
-    1: () => [RECIPIENTS.javier, RECIPIENTS.mirian, RECIPIENTS.marjuri, RECIPIENTS.rosa],
-    2: () => [RECIPIENTS.javier, RECIPIENTS.mirian, RECIPIENTS.marjuri, RECIPIENTS.rosa],
+    1: TICKET_CC, // Solicitud ticket trimestral
+    2: TICKET_CC, // Solicitud ticket con descuento rol de pagos
     10: (yachtEmail) => [RECIPIENTS.mirian, `${yachtEmail}`],
     11: () => [RECIPIENTS.mirian],
     12: () => [RECIPIENTS.mirian],
