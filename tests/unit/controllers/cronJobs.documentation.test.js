@@ -5,7 +5,6 @@ jest.mock('../../../src/mails/mailer', () => ({
     sendEmailEvaluationCrew: jest.fn(),
     sendEmailCommentCard: jest.fn(),
     sendEmailStaffDocumentExpiring: jest.fn(),
-    sendEmailRRHHDocumentExpiringDigest: jest.fn(),
 }));
 jest.mock('../../../src/utils/Utils', () => ({ encode: jest.fn((id) => `encoded-${id}`) }));
 jest.mock('../../../src/models/operations/comentCard/cardYacht.models', () => ({}));
@@ -29,7 +28,6 @@ const moment = require('moment');
 const StaffDocumentation = require('../../../src/models/catalogs/staffDocumentation.models');
 const {
     sendEmailStaffDocumentExpiring,
-    sendEmailRRHHDocumentExpiringDigest,
 } = require('../../../src/mails/mailer');
 const CronJobs = require('../../../src/controllers/cronJobs.controller');
 
@@ -63,145 +61,79 @@ describe('checkExpiringStaffDocuments', () => {
     beforeEach(() => {
         jest.clearAllMocks();
         sendEmailStaffDocumentExpiring.mockResolvedValue(undefined);
-        sendEmailRRHHDocumentExpiringDigest.mockResolvedValue(undefined);
     });
 
-    it('notifica y marca stage "30" cuando faltan 30 días o menos para caducar', async () => {
-        const record = buildRecord({
-            id: 1,
-            expiryDate: moment().add(20, 'days').toDate(),
-        });
-        StaffDocumentation.findAll.mockResolvedValue([record]);
-
+    const runWith = async (records) => {
+        StaffDocumentation.findAll.mockResolvedValue(records);
         await CronJobs.checkExpiringStaffDocuments();
+    };
+
+    it.each([
+        [90, '90'],
+        [31, '90'],
+        [30, '30'],
+        [1, '30'],
+        [0, 'expired'],
+        [-2, 'expired'],
+    ])('con %i días restantes avisa la etapa "%s"', async (days, stage) => {
+        const record = buildRecord({ id: 1, expiryDate: moment().add(days, 'days').toDate() });
+
+        await runWith([record]);
 
         expect(sendEmailStaffDocumentExpiring).toHaveBeenCalledTimes(1);
-        expect(sendEmailStaffDocumentExpiring.mock.calls[0][2]).toBe('30');
-        expect(record.update).toHaveBeenCalledWith(expect.objectContaining({ notifiedStage: '30' }));
-        expect(sendEmailRRHHDocumentExpiringDigest).toHaveBeenCalledTimes(1);
+        expect(sendEmailStaffDocumentExpiring.mock.calls[0][2]).toBe(stage);
+        expect(record.update).toHaveBeenCalledWith(expect.objectContaining({ notifiedStage: stage }));
     });
 
-    it('marca stage "7" cuando faltan 7 días o menos', async () => {
-        const record = buildRecord({
-            id: 2,
-            expiryDate: moment().add(3, 'days').toDate(),
-        });
-        StaffDocumentation.findAll.mockResolvedValue([record]);
+    it('ignora documentos a más de 90 días de caducar', async () => {
+        await runWith([buildRecord({ id: 2, expiryDate: moment().add(91, 'days').toDate() })]);
 
-        await CronJobs.checkExpiringStaffDocuments();
-
-        expect(sendEmailStaffDocumentExpiring.mock.calls[0][2]).toBe('7');
-        expect(record.update).toHaveBeenCalledWith(expect.objectContaining({ notifiedStage: '7' }));
+        expect(sendEmailStaffDocumentExpiring).not.toHaveBeenCalled();
     });
 
-    it('marca stage "expired" cuando la fecha ya pasó', async () => {
-        const record = buildRecord({
-            id: 3,
-            expiryDate: moment().subtract(2, 'days').toDate(),
-        });
-        StaffDocumentation.findAll.mockResolvedValue([record]);
+    it('no reenvía si ya se notificó esa misma etapa', async () => {
+        const record = buildRecord({ id: 3, expiryDate: moment().add(20, 'days').toDate(), notifiedStage: '30' });
 
-        await CronJobs.checkExpiringStaffDocuments();
-
-        expect(sendEmailStaffDocumentExpiring.mock.calls[0][2]).toBe('expired');
-        expect(record.update).toHaveBeenCalledWith(expect.objectContaining({ notifiedStage: 'expired' }));
-    });
-
-    it('no reenvía si ya se notificó ese mismo stage', async () => {
-        const record = buildRecord({
-            id: 4,
-            expiryDate: moment().add(3, 'days').toDate(),
-            notifiedStage: '7',
-        });
-        StaffDocumentation.findAll.mockResolvedValue([record]);
-
-        await CronJobs.checkExpiringStaffDocuments();
+        await runWith([record]);
 
         expect(sendEmailStaffDocumentExpiring).not.toHaveBeenCalled();
         expect(record.update).not.toHaveBeenCalled();
-        expect(sendEmailRRHHDocumentExpiringDigest).not.toHaveBeenCalled();
     });
 
-    it('ignora documentos fuera de toda ventana de aviso', async () => {
-        const record = buildRecord({
-            id: 5,
-            expiryDate: moment().add(60, 'days').toDate(),
-        });
-        StaffDocumentation.findAll.mockResolvedValue([record]);
+    it.each([
+        ['90', 20, '30'],
+        ['30', 0, 'expired'],
+        ['7', 0, 'expired'],
+    ])('avanza de "%s" a la siguiente etapa', async (notifiedStage, days, stage) => {
+        const record = buildRecord({ id: 4, expiryDate: moment().add(days, 'days').toDate(), notifiedStage });
 
-        await CronJobs.checkExpiringStaffDocuments();
+        await runWith([record]);
+
+        expect(record.update).toHaveBeenCalledWith(expect.objectContaining({ notifiedStage: stage }));
+    });
+
+    it('no reenvía la etapa "30" a documentos ya avisados con la etapa urgente anterior ("7")', async () => {
+        const record = buildRecord({ id: 5, expiryDate: moment().add(5, 'days').toDate(), notifiedStage: '7' });
+
+        await runWith([record]);
 
         expect(sendEmailStaffDocumentExpiring).not.toHaveBeenCalled();
-        expect(sendEmailRRHHDocumentExpiringDigest).not.toHaveBeenCalled();
     });
 
-    it('reenvía cuando el documento avanza de stage "30" a "7"', async () => {
-        const record = buildRecord({
-            id: 6,
-            expiryDate: moment().add(3, 'days').toDate(),
-            notifiedStage: '30',
-        });
-        StaffDocumentation.findAll.mockResolvedValue([record]);
-
-        await CronJobs.checkExpiringStaffDocuments();
-
-        expect(sendEmailStaffDocumentExpiring).toHaveBeenCalledTimes(1);
-        expect(record.update).toHaveBeenCalledWith(expect.objectContaining({ notifiedStage: '7' }));
-    });
-
-    it('agrupa los documentos por yate y solo notifica a los yates con pendientes', async () => {
+    it('pasa los barcos con correo del tripulante para copiarlos en el aviso', async () => {
         const tipTopII = { id: 10, name: 'TIP TOP II', email: 'tiptopii@rwittmer.com' };
-        const tipTopIV = { id: 20, name: 'TIP TOP IV', email: 'tiptopiv@rwittmer.com' };
-        const recordTTII = buildRecord({
-            id: 7,
-            expiryDate: moment().add(20, 'days').toDate(),
-            yachts: [tipTopII],
-        });
-        const secondRecordTTII = buildRecord({
-            id: 8,
-            expiryDate: moment().add(5, 'days').toDate(),
-            yachts: [tipTopII],
-        });
-        const recordTTIV = buildRecord({
-            id: 9,
-            expiryDate: moment().subtract(1, 'day').toDate(),
-            yachts: [tipTopIV],
-        });
-        StaffDocumentation.findAll.mockResolvedValue([recordTTII, secondRecordTTII, recordTTIV]);
+        const sinCorreo = { id: 11, name: 'SIN CORREO', email: null };
+        const record = buildRecord({ id: 6, expiryDate: moment().add(20, 'days').toDate(), yachts: [tipTopII, sinCorreo] });
 
-        await CronJobs.checkExpiringStaffDocuments();
+        await runWith([record]);
 
-        expect(sendEmailRRHHDocumentExpiringDigest).toHaveBeenCalledTimes(2);
-        expect(sendEmailRRHHDocumentExpiringDigest).toHaveBeenCalledWith(
-            expect.arrayContaining([
-                expect.objectContaining({ staff: recordTTII.staff }),
-                expect.objectContaining({ staff: secondRecordTTII.staff }),
-            ]),
-            tipTopII
-        );
-        expect(sendEmailRRHHDocumentExpiringDigest).toHaveBeenCalledWith(
-            [expect.objectContaining({ staff: recordTTIV.staff })],
-            tipTopIV
-        );
-    });
-
-    it('no envía un resumen a yates sin documentos pendientes', async () => {
-        const record = buildRecord({
-            id: 10,
-            expiryDate: moment().add(60, 'days').toDate(),
-        });
-        StaffDocumentation.findAll.mockResolvedValue([record]);
-
-        await CronJobs.checkExpiringStaffDocuments();
-
-        expect(sendEmailRRHHDocumentExpiringDigest).not.toHaveBeenCalled();
+        expect(sendEmailStaffDocumentExpiring.mock.calls[0][4]).toEqual([tipTopII]);
     });
 
     it('re-sincroniza status expired/expiring/valid solo de documentos con archivo', async () => {
-        StaffDocumentation.findAll.mockResolvedValue([]);
         const { Op } = require('sequelize');
 
-        await CronJobs.checkExpiringStaffDocuments();
+        await runWith([]);
 
         const calls = StaffDocumentation.update.mock.calls;
         expect(calls.map(([values]) => values.status)).toEqual(['expired', 'expiring', 'valid']);
@@ -219,10 +151,8 @@ describe('checkExpiringStaffDocuments', () => {
 
     it('sigue notificando aunque falle la sincronización de status', async () => {
         StaffDocumentation.update.mockRejectedValueOnce(new Error('db'));
-        const record = buildRecord({ id: 11, expiryDate: moment().add(3, 'days').toDate() });
-        StaffDocumentation.findAll.mockResolvedValue([record]);
 
-        await CronJobs.checkExpiringStaffDocuments();
+        await runWith([buildRecord({ id: 11, expiryDate: moment().add(3, 'days').toDate() })]);
 
         expect(sendEmailStaffDocumentExpiring).toHaveBeenCalledTimes(1);
     });
@@ -230,25 +160,11 @@ describe('checkExpiringStaffDocuments', () => {
     it('si falla el correo de un documento, no lo marca y sigue con los demás', async () => {
         const failing = buildRecord({ id: 20, expiryDate: moment().add(3, 'days').toDate() });
         const ok = buildRecord({ id: 21, expiryDate: moment().add(3, 'days').toDate() });
-        StaffDocumentation.findAll.mockResolvedValue([failing, ok]);
         sendEmailStaffDocumentExpiring.mockRejectedValueOnce(new Error('smtp'));
 
-        await CronJobs.checkExpiringStaffDocuments();
+        await runWith([failing, ok]);
 
         expect(failing.update).not.toHaveBeenCalled();
-        expect(ok.update).toHaveBeenCalledWith(expect.objectContaining({ notifiedStage: '7' }));
-        expect(sendEmailRRHHDocumentExpiringDigest).toHaveBeenCalledTimes(1);
-        expect(sendEmailRRHHDocumentExpiringDigest.mock.calls[0][0]).toHaveLength(1);
-    });
-
-    it('si falla el resumen de un yate, igual envía el de los demás', async () => {
-        const a = buildRecord({ id: 22, expiryDate: moment().add(3, 'days').toDate(), yachts: [{ id: 1, name: 'A', email: 'a@x.com' }] });
-        const b = buildRecord({ id: 23, expiryDate: moment().add(3, 'days').toDate(), yachts: [{ id: 2, name: 'B', email: 'b@x.com' }] });
-        StaffDocumentation.findAll.mockResolvedValue([a, b]);
-        sendEmailRRHHDocumentExpiringDigest.mockRejectedValueOnce(new Error('smtp'));
-
-        await CronJobs.checkExpiringStaffDocuments();
-
-        expect(sendEmailRRHHDocumentExpiringDigest).toHaveBeenCalledTimes(2);
+        expect(ok.update).toHaveBeenCalledWith(expect.objectContaining({ notifiedStage: '30' }));
     });
 });
