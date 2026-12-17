@@ -99,6 +99,7 @@ const createConsumerCard = async (req, res) => {
     try {
         const data = req.body;
         data.userId = Utils.decode(data.userId);
+        if (data.cruiseId) data.cruiseId = Utils.decode(data.cruiseId);
 
         if (!data.cardItems.length) {
             throw new Error('No se han agregado items a la tarjeta de consumo');
@@ -261,6 +262,7 @@ const createCortecyCard = async (req, res) => {
     try {
         const data = req.body;
         data.userId = Utils.decode(data.userId);
+        if (data.cruiseId) data.cruiseId = Utils.decode(data.cruiseId);
 
         if (!data.items.length) throw new Error('No se han agregado items a la tarjeta');
 

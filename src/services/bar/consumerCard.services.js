@@ -15,6 +15,17 @@ const db = require('../../utils/database');
 const { Sequelize, Op, fn, col, where } = require('sequelize');
 const { deductDirectStock, deductRecipeStock } = require('./consumerCard.helpers');
 
+/**
+ * Las tarjetas de consumo y de cortesía tienen ids propios que se repiten entre tablas:
+ * si el crucero desde el que se registra no es el de la tarjeta, se rechaza en vez de
+ * cobrarle (y descontar bodega) a la cuenta de otro pasajero.
+ */
+const assertCardInCruise = (cardCruiseId, cruiseId) => {
+    if (cruiseId && Number(cardCruiseId) !== Number(cruiseId)) {
+        throw new Error('La tarjeta no pertenece a este crucero. Recarga la página e intenta de nuevo.');
+    }
+};
+
 class ConsumerCardService {
 
 
@@ -184,7 +195,7 @@ class ConsumerCardService {
     static async createConsumerCard(data) {
         const transaction = await db.transaction();
         try {
-            const { consumerCardId, cardItems, userId, counter } = data;
+            const { consumerCardId, cardItems, userId, counter, cruiseId } = data;
 
             if (!consumerCardId || !cardItems || cardItems.length === 0) {
                 throw new Error('Invalid consumer card data: consumerCardId and cardItems are required');
@@ -195,7 +206,7 @@ class ConsumerCardService {
                 include: [{
                     model: Passenger,
                     as: 'passenger',
-                    attributes: ['email', 'name'],
+                    attributes: ['email', 'name', 'cruiseId'],
                     include: [{
                         model: Cruise,
                         as: 'cruise',
@@ -216,6 +227,7 @@ class ConsumerCardService {
             }
 
             const consumerCardPlain = consumerCard.get({ plain: true });
+            assertCardInCruise(consumerCardPlain.passenger?.cruiseId, cruiseId);
             const yachtId = consumerCardPlain.passenger.cruise.yachtId;
             const numberCard = consumerCardPlain.numberCard;
 
@@ -374,7 +386,7 @@ class ConsumerCardService {
     static async createCortecyCard(data) {
         const transaction = await db.transaction();
         try {
-            const { id, items, userId, observation, counter } = data;
+            const { id, items, userId, observation, counter, cruiseId } = data;
 
             if (!id || !items || items.length === 0) {
                 throw new Error('Invalid cortecyCard data: id and items are required');
@@ -396,6 +408,7 @@ class ConsumerCardService {
             }
 
             const cortecyCardPlain = cortecyCard.get({ plain: true });
+            assertCardInCruise(cortecyCardPlain.cruiseId, cruiseId);
             const yachtId = cortecyCardPlain.cruise.yachtId;
             const numberCard = cortecyCardPlain.numberCard;
 
