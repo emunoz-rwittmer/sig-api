@@ -19,6 +19,9 @@ const UNIT_CONVERTERS = {
  * @param {object} transaction
  */
 async function deductDirectStock(warehouseId, productBar, item, userId, numberCard, transaction) {
+    // Un servicio (p. ej. descorche) no tiene producto de bodega: se cobra sin tocar inventario.
+    if (!productBar.productId) return;
+
     const stock = await Stock.findOne({
         where: { warehouseId, productId: productBar.productId },
         transaction,
