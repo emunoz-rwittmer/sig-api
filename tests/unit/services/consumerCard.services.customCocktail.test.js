@@ -101,3 +101,42 @@ describe('ConsumerCardService.createConsumerCard · cóctel personalizado', () =
         expect(tx.rollback).toHaveBeenCalled();
     });
 });
+
+describe('ConsumerCardService.createConsumerCard · tarjeta de otro crucero', () => {
+    let tx;
+
+    beforeEach(() => {
+        jest.clearAllMocks();
+        deductDirectStock.mockReset();
+        tx = { commit: jest.fn(), rollback: jest.fn(), LOCK: { UPDATE: 'UPDATE' } };
+        db.transaction.mockResolvedValue(tx);
+        ConsumerCard.findOne.mockResolvedValue({
+            id: 57,
+            totalCount: 0,
+            update: jest.fn(),
+            get: () => ({ numberCard: 'C-57', passenger: { cruiseId: 3, cruise: { yachtId: 7 } } }),
+        });
+        Warehouse.findOne.mockResolvedValue({ id: 99 });
+        ProductBar.findOne.mockResolvedValue({ get: () => ({ id: 5, type: 'DIRECT', productId: 40 }) });
+        ConsumerCardItems.create.mockResolvedValue({ id: 1 });
+    });
+
+    it('rechaza sin tocar bodega si la tarjeta es de otro crucero', async () => {
+        await expect(ConsumerCardService.createConsumerCard({
+            consumerCardId: 57, userId: 3, cruiseId: 8, cardItems: [{ id: 5, quantity: 1, price: 4 }],
+        })).rejects.toThrow('no pertenece a este crucero');
+
+        expect(deductDirectStock).not.toHaveBeenCalled();
+        expect(ConsumerCardItems.create).not.toHaveBeenCalled();
+        expect(tx.rollback).toHaveBeenCalled();
+    });
+
+    it('registra si la tarjeta es del crucero', async () => {
+        await ConsumerCardService.createConsumerCard({
+            consumerCardId: 57, userId: 3, cruiseId: 3, cardItems: [{ id: 5, quantity: 1, price: 4 }],
+        });
+
+        expect(deductDirectStock).toHaveBeenCalled();
+        expect(tx.commit).toHaveBeenCalled();
+    });
+});
