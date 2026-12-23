@@ -4,7 +4,7 @@ const DepartamentService = require('../../../services/catalogs/departaments.serv
 const YachtService = require('../../../services/catalogs/yachts.services');
 const Staffervice = require('../../../services/catalogs/staff.services');
 const Utils = require('../../../utils/Utils');
-const { sendEmail } = require('../../../mails/mailer');
+const { sendEmail, sendEmailRetroalimentacionTest } = require('../../../mails/mailer');
 const moment = require('moment');
 const UserService = require('../../../services/catalogs/users.services');
 const CompanyService = require('../../../services/catalogs/company.services');
@@ -177,6 +177,20 @@ const sendRetroalimentation = async (req, res) => {
     }
 }
 
+const sendRetroalimentationTest = async (req, res) => {
+    const { to, email } = req.body;
+    if (typeof to !== 'string' || !/^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(to) || typeof email !== 'string' || !email.trim()) {
+        return res.status(400).json({ error: { message: 'Indica un correo válido y el mensaje' } });
+    }
+    try {
+        await sendEmailRetroalimentacionTest(to, email);
+        res.status(200).json({ data: 'test send successfully' });
+    } catch (error) {
+        console.error(error);
+        res.status(502).json({ error: { message: 'No se pudo enviar el correo de prueba' } });
+    }
+}
+
 const FormController = {
     getAllForms,
     getForm,
@@ -186,6 +200,7 @@ const FormController = {
     deleteQuestionForm,
     getFormAllNecesary,
     sendEvaluation,
-    sendRetroalimentation
+    sendRetroalimentation,
+    sendRetroalimentationTest
 }
 module.exports = FormController
