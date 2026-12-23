@@ -220,15 +220,19 @@ const sendDispatchEmail = (action, content) => {
 // especial solo requiere añadir una entrada aquí, sin tocar sendEmailNuevaSolicitud.
 const TICKET_CC = () => [RECIPIENTS.javier, RECIPIENTS.mirian, RECIPIENTS.marjuri, RECIPIENTS.rosa, RECIPIENTS.lorena];
 
+const GPS_CC = (_yachtEmail, isGps) => (isGps ? [RECIPIENTS.mirian] : undefined);
+
 const FORMAT_CC_MAP = {
     1: TICKET_CC, // Solicitud ticket trimestral
     2: TICKET_CC, // Solicitud ticket con descuento rol de pagos
+    5: GPS_CC, // Solicitud anticipo de sueldo
+    6: GPS_CC, // Solicitud de préstamo
     10: (yachtEmail) => [RECIPIENTS.mirian, `${yachtEmail}`],
     11: () => [RECIPIENTS.mirian],
     12: () => [RECIPIENTS.mirian],
 };
 
-const sendEmailNuevaSolicitud = async (formatId, dataMail, adjuntos, yachtEmail) => {
+const sendEmailNuevaSolicitud = async (formatId, dataMail, adjuntos, yachtEmail, isGps) => {
     try {
         const html = MailsSolicitudes.htmlNuevaSolicitud(dataMail);
 
@@ -242,7 +246,7 @@ const sendEmailNuevaSolicitud = async (formatId, dataMail, adjuntos, yachtEmail)
 
         const buildCc = FORMAT_CC_MAP[formatId];
         if (buildCc) {
-            msg.cc = buildCc(yachtEmail);
+            msg.cc = buildCc(yachtEmail, isGps);
         }
 
         await sgMail.send(msg);
