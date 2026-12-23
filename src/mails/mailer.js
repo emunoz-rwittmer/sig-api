@@ -63,12 +63,25 @@ const DEFAULT_EMAIL_ACTION = {
     buildHtml: (user, passwordGenerated) => Mails.htmlForgotPassword(user, passwordGenerated),
 };
 
+// SendGrid rechaza direcciones repetidas entre to/cc: el filtro recuerda las ya usadas.
+const uniqueEmails = () => {
+    const seen = new Set();
+    return (emails) => emails.filter((email) => {
+        const key = email?.trim().toLowerCase();
+        if (!key || seen.has(key)) return false;
+        seen.add(key);
+        return true;
+    });
+}
+
 const sendEmail = (user, passwordGenerated, action, userCopy, bodyMail) => {
     const { subject, buildHtml } = EMAIL_ACTIONS[action] || DEFAULT_EMAIL_ACTION;
+    const unique = uniqueEmails();
+    unique([user.email]);
     const msg = {
         to: user.email,
         from: FROM_EMAIL,
-        cc: action === 'retroalimetation' ? userCopy.email : "",
+        cc: action === 'retroalimetation' ? unique([userCopy.email, RECIPIENTS.mirian, RECIPIENTS.belen]) : "",
         subject,
         html: buildHtml(user, passwordGenerated, userCopy, bodyMail),
     };
@@ -267,15 +280,8 @@ const sendEmailConfirmacion = (dataMail) => {
 }
 
 // Un solo correo por documento: tripulante, barco(s), Mirian y Belén.
-// SendGrid rechaza direcciones repetidas entre to/cc, por eso se deduplican.
 const buildDocumentExpiringRecipients = (staff, yachts = []) => {
-    const seen = new Set();
-    const unique = (emails) => emails.filter((email) => {
-        const key = email?.trim().toLowerCase();
-        if (!key || seen.has(key)) return false;
-        seen.add(key);
-        return true;
-    });
+    const unique = uniqueEmails();
 
     const to = unique([staff.email || RECIPIENTS.belen]);
     const cc = unique([...yachts.map((yacht) => yacht.email), RECIPIENTS.mirian, RECIPIENTS.belen]);

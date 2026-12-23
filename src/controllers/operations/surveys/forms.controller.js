@@ -161,7 +161,8 @@ const sendEvaluation = async (req, res) => {
 
 const sendRetroalimentation = async (req, res) => {
     try {
-        const evaluadoId = Utils.decode(req.body.evaluadoId)
+        // Cumplimiento bono envía el id numérico; las demás pantallas, el codificado.
+        const evaluadoId = Number.isInteger(req.body.evaluadoId) ? req.body.evaluadoId : Utils.decode(req.body.evaluadoId)
         const userId = Utils.decode(req.body.userId)
         const emailEvaluado = await Staffervice.getStaffById(evaluadoId)
         const emailUser = await UserService.getUserById(userId);
