@@ -88,6 +88,17 @@ const sendEmail = (user, passwordGenerated, action, userCopy, bodyMail) => {
     return sendMail(msg);
 }
 
+// Prueba del correo de retroalimentación: solo a `to`, sin copias. No traga el error para poder avisar si falla.
+const sendEmailRetroalimentacionTest = (to, bodyMail) => {
+    const { subject, buildHtml } = EMAIL_ACTIONS.retroalimetation;
+    return sgMail.send({
+        to,
+        from: FROM_EMAIL,
+        subject: `[PRUEBA] ${subject}`,
+        html: buildHtml(null, null, null, bodyMail),
+    });
+}
+
 const sendEmailCommentCard = () => {
     const html = Mails.htmlContentCommentCards()
     return sendMail({
@@ -337,6 +348,7 @@ const sendEmailGuiaRemisionCreada = (dataMail, fileName, filePath) => {
 
 module.exports = {
     sendEmail,
+    sendEmailRetroalimentacionTest,
     sendBarConsumption,
     sendInvoiceEmail,
     sendEmailEvaluationCrew,
