@@ -1,6 +1,22 @@
 require('dotenv').config();
 const { mailLayout } = require('./mailLayout');
 
+// Texto plano del textarea a HTML: conserva saltos de línea, sangrías y viñetas.
+// Estilos en línea y sin white-space/listas CSS porque Outlook no los respeta.
+const textToHtml = (text) => String(text ?? '')
+  .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+  .split(/\r?\n/)
+  .map((line) => {
+    const content = line.trim();
+    if (!content) return '<br>';
+    const bullet = content.match(/^[*•-]\s+(.*)$/);
+    if (bullet) {
+      return `<p style="margin: 8px 0 8px 20px;">• ${bullet[1].replace(/^[^:]{1,60}:/, '<strong>$&</strong>')}</p>`;
+    }
+    return /^\s/.test(line) ? `<p style="margin: 8px 0 8px 32px;">${content}</p>` : `<p style="margin: 8px 0;">${content}</p>`;
+  })
+  .join('\n');
+
 class MailTemplates {
   static htmlNewUser(result, passwordGenerate) {
     const bodyHtml = `
@@ -92,12 +108,9 @@ class MailTemplates {
   }
 
   static htmlContentRetoalimentationEvaluation(result) {
-    const bodyHtml = `
-              <p>${result}</p>
-            `;
     return mailLayout({
-      title: 'Retroalimentacion de evaluaciones de desempeño',
-      bodyHtml
+      title: 'Retroalimentación de evaluaciones de desempeño',
+      bodyHtml: textToHtml(result)
     });
   }
 }
