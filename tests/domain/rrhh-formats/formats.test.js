@@ -8,6 +8,7 @@ const Format = require('../../../src/models/rrhh/format.models');
 const DoctorFormat = require('../../../src/models/rrhh/doctorFormat.models');
 const RequestStaffs = require('../../../src/models/rrhh/requestStaffs.models');
 const Staff = require('../../../src/models/catalogs/staff.models');
+const StaffCompany = require('../../../src/models/catalogs/staffCompany.models');
 const Utils = require('../../../src/utils/Utils');
 
 jest.mock('../../../src/mails/mailer', () => ({
@@ -335,6 +336,24 @@ describe('POST /api/formats/create_request/format/:format_id/staff/:staff_id', (
         expect(created).not.toBeNull();
         expect(created.company).toBe(company.name);
         expect(mailer.sendEmailNuevaSolicitud).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+        ['Galamarex', true],
+        ['TIP TOP TRAVEL', false],
+    ])('avisa al mailer si el colaborador es de GPS (%s -> %s)', async (companyName, isGps) => {
+        const { company } = await createCompanyWithYacht(`${companyName} ${Date.now()}`);
+        const staff = await createStaffFixture();
+        await StaffCompany.create({ staffId: staff.id, companyId: company.id });
+        const format = await createBasicFormat();
+
+        const response = await request(app)
+            .post(`/api/formats/create_request/format/${Utils.encode(format.id)}/staff/${Utils.encode(staff.id)}`)
+            .set('Authorization', `Bearer ${token}`)
+            .send({ compania: company.name, contenido: '<p>{compania}</p>' });
+
+        expect(response.status).toBe(200);
+        expect(mailer.sendEmailNuevaSolicitud.mock.calls[0][4]).toBe(isGps);
     });
 
     it('returns 404 when the staff does not exist', async () => {

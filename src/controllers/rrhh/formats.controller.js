@@ -301,7 +301,9 @@ const createRequesForStaff = async (req, res, next) => {
 
         const result = await FormatService.createRequesForStaff(data);
         if (result) {
-            sendEmailNuevaSolicitud(formatId, dataMail, attachments, compania?.yacht?.email);
+            // Misma regla que {lugar} en el frontend: Tip Top Travel es Quito, el resto GPS.
+            const isGps = !staff.companies?.some(({ company }) => company?.name?.toLowerCase().includes('tip top travel'));
+            sendEmailNuevaSolicitud(formatId, dataMail, attachments, compania?.yacht?.email, isGps);
             res.status(200).json({ data: 'resource created successfully' });
         }
     } catch (error) {
