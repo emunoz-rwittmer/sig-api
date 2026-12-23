@@ -173,6 +173,49 @@ describe('PUT /api/documentation/updateDocument/:document_id', () => {
     });
 });
 
+describe('Deshabilitar un documento', () => {
+    const DocumentService = require('../../../src/services/catalogs/documentation.services');
+    const PositionsService = require('../../../src/services/catalogs/positions.services');
+    const StaffService = require('../../../src/services/catalogs/staff.services');
+
+    const setActive = (document, active) => request(app)
+        .put(`/api/documentation/updateDocument/${Utils.encode(document.id)}`)
+        .set('Authorization', `Bearer ${token}`)
+        .send({ active });
+
+    it('conserva el historial del staff, lo saca de todos los procesos y vuelve al habilitarlo', async () => {
+        const position = await createPosition(`Position Doc Active ${Date.now()}`);
+        const staff = await createStaffWithPosition(position);
+        const document = await createBasicDocument({ positions: [Utils.encode(position.id)] });
+        const staffDoc = await StaffDocumentation.create({
+            staffId: staff.id, documentId: document.id, status: 'expiring', file: '/x.pdf',
+            expiryDate: new Date(Date.now() + 5 * 864e5),
+        });
+
+        const snapshot = async () => ({
+            expiring: (await DocumentService.getDashboardStats()).expiring,
+            tipo: (await DocumentService.getTypeCompletion()).some((x) => x.id === Utils.encode(document.id)),
+            proximos: (await DocumentService.getUpcomingExpirations(1000)).some((x) => x.id === Utils.encode(staffDoc.id)),
+            cargo: (await PositionsService.getStaffAndDocumentCounts()).documentsByPosition[position.id] ?? 0,
+            porVencer: await StaffService.getDocumentsExpiringSoonCount(),
+            reporte: (await StaffService.getExpiringDocumentsReport()).some((x) => x.id === staffDoc.id),
+            expediente: (await StaffService.getStaffById(staff.id)).documentation.length,
+        });
+        const before = await snapshot();
+        expect(before).toMatchObject({ tipo: true, proximos: true, cargo: 1, reporte: true, expediente: 1 });
+
+        expect((await setActive(document, false)).status).toBe(200);
+        expect(await StaffDocumentation.findByPk(staffDoc.id)).not.toBeNull();
+        expect(await snapshot()).toEqual({
+            expiring: before.expiring - 1, tipo: false, proximos: false, cargo: 0,
+            porVencer: before.porVencer - 1, reporte: false, expediente: 0,
+        });
+
+        expect((await setActive(document, true)).status).toBe(200);
+        expect(await snapshot()).toEqual(before);
+    });
+});
+
 describe('DELETE /api/documentation/:document_id', () => {
     it('deletes a document', async () => {
         const document = await createBasicDocument({ name: `Documento Delete ${Date.now()}` });

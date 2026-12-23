@@ -633,6 +633,8 @@ const checkExpiringStaffDocuments = async () => {
                 {
                     model: Documentation,
                     as: 'document',
+                    required: true,
+                    where: { active: true },
                     attributes: ['id', 'name']
                 }
             ]
