@@ -40,7 +40,7 @@ class PositionService {
     static async getStaffAndDocumentCounts() {
         const [staffRows, documentTypes] = await Promise.all([
             Staff.findAll({ attributes: ['positionId'], where: { active: true }, raw: true }),
-            Documentation.findAll({ attributes: ['positions'] }),
+            Documentation.findAll({ where: { active: true }, attributes: ['positions'] }),
         ]);
 
         const staffByPosition = staffRows.reduce((acc, { positionId }) => {

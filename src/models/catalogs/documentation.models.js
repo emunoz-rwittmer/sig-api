@@ -31,6 +31,12 @@ const Documentation = db.define('documentation', {
     positions: {
         type: DataTypes.JSON,
         allowNull: true,
+    },
+    // Deshabilitado = conserva el historial del staff pero ningún proceso lo toma en cuenta.
+    active: {
+        type: DataTypes.BOOLEAN,
+        allowNull: false,
+        defaultValue: true,
     }
 
 });

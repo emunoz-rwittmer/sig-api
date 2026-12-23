@@ -230,7 +230,7 @@ async function getCumplimiento({ anio, semestre, withDetail = false } = {}) {
     });
     const docs = await StaffDocumentation.findAll({
         where: { staffId: { [Op.in]: staff.map((s) => s.id) } },
-        include: [{ model: Documentation, as: 'document', attributes: ['name', 'required'], where: { required: true } }],
+        include: [{ model: Documentation, as: 'document', attributes: ['name', 'required'], where: { required: true, active: true } }],
     });
     const docHistory = docs.length
         ? await StaffDocumentationHistory.findAll({ where: { staffDocumentationId: { [Op.in]: docs.map((d) => d.id) } } })

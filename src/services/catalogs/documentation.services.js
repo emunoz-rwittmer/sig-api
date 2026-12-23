@@ -20,7 +20,7 @@ class DocumentService {
     static async getAll() {
         try {
             const result = await Documentation.findAll({
-                attributes: ['id', 'name', 'description', 'required', 'type', 'positions', 'createdAt'],
+                attributes: ['id', 'name', 'description', 'required', 'type', 'positions', 'active', 'createdAt'],
             });
             return result;
         } catch (error) {
@@ -106,7 +106,8 @@ class DocumentService {
 
             // Obtener posiciones viejas y nuevas
             const oldPositions = currentDocument.positions || [];
-            const newPositions = document.positions || [];
+            // Sin `positions` en el body (ej. solo habilitar/deshabilitar) los cargos no cambian.
+            const newPositions = document.positions === undefined ? oldPositions : document.positions || [];
 
             // Asegurar que sean arrays
             const oldPositionIds = (Array.isArray(oldPositions) ? oldPositions : [oldPositions]).map(pos => {
@@ -225,6 +226,12 @@ class DocumentService {
                     required: true,
                     where: { active: true },
                     attributes: [],
+                }, {
+                    model: Documentation,
+                    as: 'document',
+                    required: true,
+                    where: { active: true },
+                    attributes: [],
                 }],
             }),
             Staff.count({ where: { active: true } }),
@@ -255,12 +262,18 @@ class DocumentService {
     // la grilla "Tipos de documento".
     static async getTypeCompletion() {
         const [types, rows] = await Promise.all([
-            Documentation.findAll({ attributes: ['id', 'name', 'required'] }),
+            Documentation.findAll({ where: { active: true }, attributes: ['id', 'name', 'required'] }),
             StaffDocumentation.findAll({
                 attributes: ['documentId', 'status'],
                 include: [{
                     model: Staff,
                     as: 'staff',
+                    required: true,
+                    where: { active: true },
+                    attributes: [],
+                }, {
+                    model: Documentation,
+                    as: 'document',
                     required: true,
                     where: { active: true },
                     attributes: [],
@@ -321,6 +334,8 @@ class DocumentService {
                 {
                     model: Documentation,
                     as: 'document',
+                    required: true,
+                    where: { active: true },
                     attributes: ['name'],
                 },
             ],

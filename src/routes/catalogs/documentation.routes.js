@@ -114,7 +114,7 @@ router.post('/createDocument', DocumentsController.createDocument);
  * @openapi
  * /documentation/updateDocument/{document_id}:
  *   put:
- *     summary: Actualizar un documento (reconcilia StaffDocumentation según el cambio de posiciones)
+ *     summary: Actualizar, habilitar o deshabilitar un documento (reconcilia StaffDocumentation si se envía `positions`)
  *     tags: [Documentation]
  *     security:
  *       - bearerAuth: []
@@ -137,6 +137,8 @@ router.post('/createDocument', DocumentsController.createDocument);
  *               description:
  *                 type: string
  *               required:
+ *                 type: boolean
+ *               active:
  *                 type: boolean
  *               positions:
  *                 type: array

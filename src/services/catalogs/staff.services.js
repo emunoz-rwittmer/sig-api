@@ -149,6 +149,12 @@ class Staffervice {
                 required: true,
                 where: { active: true },
                 attributes: []
+            }, {
+                model: Documentation,
+                as: 'document',
+                required: true,
+                where: { active: true },
+                attributes: []
             }]
         });
     }
@@ -227,6 +233,8 @@ class Staffervice {
                 {
                     model: Documentation,
                     as: 'document',
+                    required: true,
+                    where: { active: true },
                     attributes: ['name']
                 }
             ],
@@ -352,11 +360,14 @@ class Staffervice {
                     {
                         model: StaffDocumentation,
                         as: 'documentation',
+                        required: false,
                         attributes: ['id', 'status', 'file', 'expiryDate', 'fileName', 'fileSize', 'uploadedAt'],
                         include: [
                             {
                                 model: Documentation,
                                 as: 'document',
+                                required: true,
+                                where: { active: true },
                                 attributes: ['name', 'description', 'required'],
                             }
                         ]
@@ -392,6 +403,7 @@ class Staffervice {
 
             const newStaff = await Staff.create(staff, { transaction });
 
+            // Incluye los deshabilitados: su pendiente queda oculto y aparece al volver a habilitarlos.
             const documents = await Documentation.findAll({
                 attributes: ['id', 'positions'],
                 transaction
